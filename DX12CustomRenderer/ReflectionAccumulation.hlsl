@@ -50,6 +50,7 @@ void CSMain(uint3 DispatchThreadID : SV_DispatchThreadID)
     }
     
     float3 CurrentColor = float3(0.0f, 0.0f, 0.0f);
+    float3 CurrentColorSquared = float3(0.0f, 0.0f, 0.0f); 
     float3 Normal = GBufferB.Load(int3(Pixel, 0)).xyz;
     float NormalLengthSq = dot(Normal, Normal);
     if (!isfinite(NormalLengthSq) || NormalLengthSq <= 1e-8f)
@@ -104,8 +105,10 @@ void CSMain(uint3 DispatchThreadID : SV_DispatchThreadID)
             NormalWeight = pow(saturate(dot(Normal, NeighborNormal)), 16);
             
             float CombinedWeight = GausianWeight * NormalWeight * DepthWeight;
+            float3 NeighborColor = CurrentReflection.Load(int3(Pixel + Offset, 0)).rgb;
             
-            CurrentColor += (CurrentReflection.Load(int3(Pixel + Offset, 0)).xyz) * CombinedWeight;
+            CurrentColor += NeighborColor * CombinedWeight;
+            CurrentColorSquared += NeighborColor * NeighborColor * CombinedWeight;
             TotalWeight += CombinedWeight;
         }
     }
@@ -115,6 +118,10 @@ void CSMain(uint3 DispatchThreadID : SV_DispatchThreadID)
         OutHistory[Pixel] = float4(1.0f, 0.0f, 1.0f, 1.0f);
         return;
     }
+    float3 SecondMoment = CurrentColorSquared / max(TotalWeight, 0.0001f); 
+    float3 Variance = max(SecondMoment - CurrentColor * CurrentColor, 0.0f);
+    float3 Sigma = sqrt(Variance);
+    
     if(HistoryFrameCount == 0)
     {
         OutHistory[Pixel] = float4(CurrentColor, 1.0f);
@@ -160,10 +167,15 @@ void CSMain(uint3 DispatchThreadID : SV_DispatchThreadID)
     // ÇÈ¼¿º° ´©Àû È½¼ö °è»ê
     const float MaxHistoryLength = 64.0f;
 
+    float3 ClampRadius = max(Sigma * 1.5f, float3(0.03f, 0.03f, 0.03f));
+    float3 MinColor = CurrentColor - ClampRadius;
+    float3 MaxColor = CurrentColor + ClampRadius;
+    float3 ClampedPrevColor = clamp(PrevColor, MinColor, MaxColor);
+    
     float NewLength = min(PrevLength + 1.0f, MaxHistoryLength);
     
     float Weight = 1.0f / NewLength;
-    float3 AccumulatedColor = lerp(PrevColor, CurrentColor, Weight);
+    float3 AccumulatedColor = lerp(ClampedPrevColor, CurrentColor, Weight);
     
     OutHistory[Pixel] = float4(AccumulatedColor, NewLength);
 }
