@@ -158,7 +158,7 @@ public:
 	void RenderRaytracingPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
 	void RenderRaytracedShadowPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
 	void RenderRaytracedReflectionPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
-	void RenderReflectionAccumulationPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle& PreviousHistorySRV, const D3D12DescriptorHandle& OutputHistoryUAV, const D3D12DescriptorHandle& PrevDepthSRV);
+	void RenderReflectionAccumulationPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle& PreviousHistorySRV, const D3D12DescriptorHandle& OutputHistoryUAV, const D3D12DescriptorHandle& PrevDepthSRV, const D3D12DescriptorHandle& PrevNormalSRV);
 	
 	void RenderFrame(const Scene& Scene, const Camera& MainCamera);
 
@@ -216,6 +216,7 @@ public:
 	bool CreateRaytracedReflection(UINT Width, UINT Height);
 	bool CreateReflectionHistoryTexture(UINT Width, UINT Height);
 	bool CreateDepthHistoryTexture(UINT Width, UINT Height);
+	bool CreateNormalHistoryTexture(UINT Width, UINT Height);
 
 	bool CreateRaytracingGlobalRootSignature();
 	bool CreateRaytracingStateObject();
@@ -371,6 +372,9 @@ private:
 
 	Microsoft::WRL::ComPtr<ID3D12Resource> DepthHistory[2]{};
 	D3D12DescriptorHandle DepthHistorySRV[2]{};	
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> NormalHistory[2]{};
+	D3D12DescriptorHandle NormalHistorySRV[2]{};
 
 	UINT ReflectionHistoryWriteIndex = 1;
 	UINT ReflectionHistoryFrameCount = 0;

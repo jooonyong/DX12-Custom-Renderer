@@ -280,6 +280,10 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 	{
 		return false;
 	}
+	if (!CreateNormalHistoryTexture(Width, Height))
+	{
+		return false;
+	}
 	if (!CreateRaytracingGlobalRootSignature())
 	{
 		return false;
@@ -584,7 +588,7 @@ void Renderer::RenderRaytracedReflectionPass(ID3D12GraphicsCommandList4* Command
 	CommandList->DispatchRays(&DispatchDesc);
 }
 
-void Renderer::RenderReflectionAccumulationPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle& PreviousHistorySRV, const D3D12DescriptorHandle& OutputHistoryUAV, const D3D12DescriptorHandle& PrevDepthSRV)
+void Renderer::RenderReflectionAccumulationPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle& PreviousHistorySRV, const D3D12DescriptorHandle& OutputHistoryUAV, const D3D12DescriptorHandle& PrevDepthSRV, const D3D12DescriptorHandle& PrevNormalSRV)
 {
 	ReflectionAccumulationConstant RAConstant{};
 	RAConstant.Width = Width;
@@ -608,6 +612,7 @@ void Renderer::RenderReflectionAccumulationPass(ID3D12GraphicsCommandList* Comma
 	CommandList->SetComputeRootConstantBufferView(6, Frame.DeferredPassConstantBuffer->GetGPUVirtualAddress());
 	CommandList->SetComputeRootDescriptorTable(7, SRVDescriptorAllocator.GetGPUHandle(GBufferDescriptorTable, 4));
 	CommandList->SetComputeRootDescriptorTable(8, PrevDepthSRV.GPU);
+	CommandList->SetComputeRootDescriptorTable(9, PrevNormalSRV.GPU);
 
 	CommandList->Dispatch((Width + 7) / 8, (Height + 7) / 8, 1);
 }
@@ -735,6 +740,10 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	ID3D12Resource* OutputDepth = DepthHistory[OutputDepthIndex].Get();
 	D3D12DescriptorHandle PrevDepthSRV = DepthHistorySRV[PrevDepthIndex];
 
+	ID3D12Resource* PrevNormal = NormalHistory[PrevDepthIndex].Get();
+	ID3D12Resource* OutputNormal = NormalHistory[OutputDepthIndex].Get();
+	D3D12DescriptorHandle PrevNormalSRV = NormalHistorySRV[PrevDepthIndex];
+
 	DefaultMaterial->UpdateGPU(CurrentIndex);
 	for (auto& Object : Objects)
 	{
@@ -860,12 +869,13 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 				{ GBufferVelocity.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
 				{ PrevHistory, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
 				{ OutputHistory, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, RenderGraphAccess::Write},
-				{ PrevDepth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read}
+				{ PrevDepth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ PrevNormal, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read}
 			},
-			[&, PrevSRV, OutputUAV, PrevDepthSRV](ID3D12GraphicsCommandList* CommandList)
+			[&, PrevSRV, OutputUAV, PrevDepthSRV, PrevNormalSRV](ID3D12GraphicsCommandList* CommandList)
 			{
 				ID3D12GraphicsCommandList4* RaytracingCommandList = static_cast<ID3D12GraphicsCommandList4*>(CommandList);
-				Renderer::RenderReflectionAccumulationPass(RaytracingCommandList, CurrentFrame, PrevSRV, OutputUAV, PrevDepthSRV);
+				Renderer::RenderReflectionAccumulationPass(RaytracingCommandList, CurrentFrame, PrevSRV, OutputUAV, PrevDepthSRV, PrevNormalSRV);
 			}
 		);
 		Graph.AddPass("DepthHistoryCopyPass",
@@ -876,6 +886,16 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 			[&, OutputDepth](ID3D12GraphicsCommandList* CommandList)
 			{
 				CommandList->CopyResource(OutputDepth, DepthBuffer.Get());
+			}
+		);
+		Graph.AddPass("NormalHistoryCopyPass",
+			{
+				{ GBufferB.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, RenderGraphAccess::Read },
+				{ OutputNormal, D3D12_RESOURCE_STATE_COPY_DEST, RenderGraphAccess::Write }
+			},
+			[&, OutputNormal](ID3D12GraphicsCommandList* CommandList)
+			{
+				CommandList->CopyResource(OutputNormal, GBufferB.Get());
 			}
 		);
 		Graph.AddPass("DeferredLightingPass",
@@ -1904,7 +1924,14 @@ bool Renderer::CreateReflectionAccumulationRootSignature()
 	PrevDepthRange.RegisterSpace = 0;
 	PrevDepthRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER RootParam[9]{};
+	D3D12_DESCRIPTOR_RANGE PrevNormalRange{};
+	PrevNormalRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	PrevNormalRange.NumDescriptors = 1;
+	PrevNormalRange.BaseShaderRegister = 6;
+	PrevNormalRange.RegisterSpace = 0;
+	PrevNormalRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParam[10]{};
 	RootParam[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	RootParam[0].DescriptorTable.NumDescriptorRanges = 1;
 	RootParam[0].DescriptorTable.pDescriptorRanges = &ReflectionTextureRange; //t0 ReflectionTexture;
@@ -1949,6 +1976,11 @@ bool Renderer::CreateReflectionAccumulationRootSignature()
 	RootParam[8].DescriptorTable.NumDescriptorRanges = 1;
 	RootParam[8].DescriptorTable.pDescriptorRanges = &PrevDepthRange; //t4 GBufferVelocity
 	RootParam[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+	RootParam[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParam[9].DescriptorTable.NumDescriptorRanges = 1;
+	RootParam[9].DescriptorTable.pDescriptorRanges = &PrevNormalRange;
+	RootParam[9].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
 	D3D12_STATIC_SAMPLER_DESC SamplerDesc{};
 	SamplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -3121,6 +3153,40 @@ bool Renderer::CreateDepthHistoryTexture(UINT Width, UINT Height)
 
 		Device.GetDevice()->CreateShaderResourceView(DepthHistory[i].Get(), &SRVDesc, DepthHistorySRV[i].CPU);
 	}
+	return true;
+}
+
+bool Renderer::CreateNormalHistoryTexture(UINT Width, UINT Height)
+{
+	D3D12_RESOURCE_DESC NormalDesc = GBufferB->GetDesc();
+	NormalDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+	D3D12_HEAP_PROPERTIES HeapProp{};
+	HeapProp.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+	for (int i = 0; i < 2; i++)
+	{
+		HRESULT Result = Device.GetDevice()->CreateCommittedResource(&HeapProp, D3D12_HEAP_FLAG_NONE, &NormalDesc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+			IID_PPV_ARGS(&NormalHistory[i]));
+		if (FAILED(Result))
+		{
+			return false;
+		}
+
+		StateTracker.RegisterResource(NormalHistory[i].Get(), D3D12_RESOURCE_STATE_COPY_DEST);
+
+		NormalHistorySRV[i] = SRVDescriptorAllocator.Allocate(1);
+
+		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
+		SRVDesc.Format = NormalDesc.Format;
+		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		SRVDesc.Texture2D.MipLevels = 1;
+		SRVDesc.Texture2D.MostDetailedMip = 0;
+		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+
+		Device.GetDevice()->CreateShaderResourceView(NormalHistory[i].Get(), &SRVDesc, NormalHistorySRV[i].CPU);
+	}
+
 	return true;
 }
 

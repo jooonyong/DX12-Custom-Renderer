@@ -5,6 +5,7 @@ Texture2D<float4> GBufferB : register(t2); //normal
 Texture2D<float> SceneDepth : register(t3); //Depth
 Texture2D<float4> GBufferVelocity : register(t4); //MotionVector
 Texture2D<float> PrevDepthTexture : register(t5); //PrevDepth
+Texture2D<float4> PrevNormalTexture : register(t6); //PrevNormal
 
 SamplerState LinearSampler : register(s0);
 SamplerState PointSampler : register(s1);  
@@ -155,6 +156,25 @@ void CSMain(uint3 DispatchThreadID : SV_DispatchThreadID)
         OutHistory[Pixel] = float4(CurrentColor, 1.0f);
         return;
     };
+    
+    float3 PrevNormal = PrevNormalTexture.SampleLevel(PointSampler, PrevUV, 0).xyz;
+    float PrevNormalLengthSq = dot(PrevNormal, PrevNormal);
+    if (!all(isfinite(PrevNormal)) || !isfinite(PrevNormalLengthSq) || PrevNormalLengthSq < 1e-8f)
+    {
+        OutHistory[Pixel] = float4(CurrentColor, 1.0f);
+        return;
+    }
+    
+    PrevNormal *= rsqrt(PrevNormalLengthSq);
+    
+    const float NormalThreshold = 0.9f;
+
+    float NormalSimilarity = dot(Normal, PrevNormal);
+    if (NormalSimilarity < NormalThreshold)
+    {
+        OutHistory[Pixel] = float4(CurrentColor, 1.0f);
+        return;
+    }
     
     float3 PrevColor = PrevHistory.SampleLevel(LinearSampler, PrevUV, 0).rgb;
     float PrevLength = PrevHistory.SampleLevel(PointSampler, PrevUV, 0).a;
