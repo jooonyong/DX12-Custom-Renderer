@@ -146,9 +146,12 @@ bool TraceSSR(float3 WorldPosition, float3 Normal, out float2 HitUV)
     float3 RayPosition = WorldPosition + Normal * 0.03f;
     const int MaxSteps = 96;
     const float StepLength = 0.1f;
-    const float Thickness = 0.002f;
+    float3 PreviousRayPosition = RayPosition;
     
-    for (int i = 0; i < MaxSteps;i++)
+    float PreviousDepthDifference = 0.0f;
+    bool HasPreviousDepth = false;
+    
+    for (int i = 0; i < MaxSteps; i++)
     {
         RayPosition += OutRayDirection * StepLength;
         
@@ -168,20 +171,55 @@ bool TraceSSR(float3 WorldPosition, float3 Normal, out float2 HitUV)
             break;
         }
         
-        float SceneZ = SceneDepth.Sample(PointSampler, UV).r;
-        
+        float SceneZ = SceneDepth.SampleLevel(PointSampler, UV, 0).r;
         if (SceneZ >= 1.0f)
         {
+            HasPreviousDepth = false;
             continue;
         }
         
         float3 HitWorldPosition = ReconstructWorldPosition(UV, SceneZ);
         
-        if (length(RayPosition - HitWorldPosition) < Thickness)
+        float RayDistance = length(RayPosition - CameraPosition);
+        float HitDistance = length(HitWorldPosition - CameraPosition);
+        float CurrentDepthDifference = RayDistance - HitDistance;
+        
+        if (HasPreviousDepth && PreviousDepthDifference < 0.0f && CurrentDepthDifference > 0.0f)
         {
             HitUV = UV;
+            
+            float3 Front = PreviousRayPosition;
+            float3 Back = RayPosition;
+
+            //BinarySearch
+            for (int i = 0; i < 6;i++)
+            {
+                float3 Mid = (Front + Back) * 0.5f; //world
+                float4 MidProjected = mul(float4(Mid, 1.0f), ViewProjectionMatrix);
+                
+                float3 MidNDC = MidProjected.xyz / MidProjected.w;
+                float2 MidUV = float2(MidNDC.x * 0.5f + 0.5f, 0.5f - MidNDC.y * 0.5f);
+                float MidDepth = SceneDepth.SampleLevel(PointSampler, MidUV, 0).r;
+                
+                float3 MidScenePosition = ReconstructWorldPosition(MidUV, MidDepth);
+
+                float MidDepthDifference = length(Mid - CameraPosition) - length(MidScenePosition - CameraPosition);
+                if (MidDepthDifference >= 0.0f)
+                {
+                    Back = Mid;
+                    HitUV = MidUV;
+                }
+                else
+                {
+                    Front = Mid;
+                }
+            }
             return true;
         }
+        
+        PreviousDepthDifference = CurrentDepthDifference;
+        PreviousRayPosition = RayPosition;
+        HasPreviousDepth = true;
     }
     return false;
 }
