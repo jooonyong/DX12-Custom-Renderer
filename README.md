@@ -4,7 +4,7 @@ DirectX 12 기반의 실시간 렌더러를 직접 구현하며 GPU 파이프라
 
 단순히 화면에 오브젝트를 출력하는 것을 목표로 하지 않고, CPU에서 생성된 데이터가 GPU Resource로 전달되고 여러 Render Pass를 거쳐 최종 픽셀로 출력되기까지의 흐름을 직접 구현하면서 현대 렌더링 엔진의 구조를 이해하는 것을 목표로 합니다.
 
-> 현재 구현 기준: [`5b7fdfa`](https://github.com/jooonyong/DX12-Custom-Renderer/commit/5b7fdfa95bd2499a54025e640aad418052e40c6e). Raster / DXR / Hybrid 렌더링, Motion Vector 기반 Reflection 재투영·Depth/Normal 검증·픽셀별 누적·History Clamping, Main / Render Thread 및 GBuffer / Shadow Worker 기록을 구현했습니다. CPU 기록 시간 CSV와 Raster Pass별 GPU Timestamp 측정을 추가했으며, 품질·동기화·성능의 종합 검증은 진행 중입니다.
+> 현재 구현 기준: [`41ff2f4`](https://github.com/jooonyong/DX12-Custom-Renderer/commit/41ff2f40af7daddba01be3d41e97964a060e7268). Raster / DXR / Hybrid 렌더링, Motion Vector 기반 Reflection 재투영·Depth/Normal 검증·픽셀별 누적·History Clamping, Main / Render Thread 및 GBuffer / Shadow Worker 기록을 구현했습니다. CPU 기록 시간 CSV와 Raster Pass별 GPU Timestamp 측정을 추가했으며, Raster 경로에는 SSR ray marching 충돌 마스크 실험을 추가했으며, 품질·동기화·성능의 종합 검증은 진행 중입니다.
 
 구현과 검증 상태를 구분합니다. 완료 표시는 코드 경로의 구현을 뜻하며, 모든 장면·장시간 실행·예외·GPU 검증의 완료를 의미하지 않습니다. 측정 구간과 조건이 다른 값을 전체 프레임 성능 개선으로 해석하지 않습니다.
 
@@ -33,7 +33,7 @@ DirectX 12 기반의 실시간 렌더러를 직접 구현하며 GPU 파이프라
 
 | 모드 | RenderGraph에 등록하는 Pass | 최종 SceneColor |
 |---|---|---|
-| Raster (`1`) | GBufferPass → ShadowPass → DeferredLightingPass → ToneMapping | GBuffer 기반 PBR + Shadow Map |
+| Raster (`1`) | GBufferPass → ShadowPass → DeferredLightingPass → ToneMapping | 현재 SSR hit / miss 흰색·검은색 디버그 마스크 (기존 PBR 최종 색 반환 전 조기 반환) |
 | DXR (`2`) | RaytracingPass → CopyRaytracingOutput → ToneMapping | 카메라 primary ray 기반 PBR + RT Hard Shadow |
 | Hybrid (`3`) | GBufferPass → RT Shadow / Reflection → ReflectionAccumulationPass → Depth / Normal History Copy·DeferredLightingPass → ToneMapping | Raster 표면 + RT Shadow + 재투영·누적 Reflection |
 
@@ -289,6 +289,17 @@ Shadow Factor
       ↓
 HDR SceneColor
 ```
+
+---
+
+## Screen-Space Reflection — Experimental
+
+- `DeferredLighting.hlsl`의 `TraceSSR()`에서 현재 표면의 반사 방향을 따라 world-space ray marching을 수행합니다.
+- 현재 설정은 최대 96 step, step 길이 0.1, normal offset 0.03, hit 거리 threshold 0.002입니다. ray 위치를 ViewProjection으로 투영하고 화면 Depth로 복원한 위치와의 거리를 비교합니다.
+- `DeferredPassConstant`와 HLSL 상수 버퍼에 ViewProjectionMatrix를 추가했습니다.
+- **현재 Raster 모드는 hit이면 흰색, miss이면 검은색을 조기 반환하는 디버그 단계입니다.** 반사 위치의 SceneColor sampling이나 PBR 결과와의 SSR 색상 합성은 아직 구현하지 않았습니다. 기존 Raster PBR / Shadow Map 코드가 남아 있어도 현재 최종 출력과 구분해야 합니다.
+- 화면 밖 정보는 추적할 수 없으며, 고정 step / 거리 threshold에 따른 hit 누락·self-hit·거리별 정확성과 GPU 비용은 검증 대상입니다.
+- DXR / Hybrid Reflection과 별도의 화면 공간 실험 경로이며, 이를 완성된 SSR 반사로 표기하지 않습니다.
 
 ---
 
@@ -743,8 +754,11 @@ DX12CustomRenderer/
 - [x] Raster 4개 Pass GPU Timestamp / Fence 이후 Readback
 - [x] Motion Vector / ObjectID별 Previous World / Previous ViewProjection 관리
 - [x] Previous Depth·Normal 검증 / 픽셀별 History 길이 / Variance Clamping
+- [x] SSR ray marching hit / miss 디버그 마스크 실험
 
 ### Remaining Validation / Improvements
+
+- [ ] SSR hit 정확성 검증 / 반사 색 sampling·합성 / Raster PBR 최종 출력 복원 또는 디버그 모드 분리
 
 - [ ] Shadow Map / RT Shadow 및 기능 ON/OFF 비교
 - [ ] Reflection의 이동·정지 품질과 누적·필터 비용 검증
@@ -757,8 +771,6 @@ DX12CustomRenderer/
 - [ ] CPU 통계 Median 보정 / 측정 조건 metadata / Hybrid GPU 측정
 - [ ] 디버그 History 색 제거·잔상/가림 해제 검증 / Frame Fence 타입 통일
 - [ ] 데모 / 영상 / 구조도 / 제약 및 측정 결과 문서화
-
-
 
 ### Multithreaded Rendering Completion Criteria
 
