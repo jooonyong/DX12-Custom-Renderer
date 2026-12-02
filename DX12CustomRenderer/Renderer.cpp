@@ -715,9 +715,10 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	
 	DeferredPassConstant InverseViewData;
 	DirectX::XMMATRIX InverseViewProjection = DirectX::XMMatrixInverse(nullptr, ViewProjection);
-	DirectX::XMStoreFloat4x4(&InverseViewData.InverseViewMatrix,XMMatrixTranspose(InverseViewProjection));
+	DirectX::XMStoreFloat4x4(&InverseViewData.InverseViewMatrix, XMMatrixTranspose(InverseViewProjection));
 	InverseViewData.CameraPosition = MainCamera.GetPosition();
 	InverseViewData.SampleFrameIndex = ReflectionSampleFrameIndex;
+	DirectX::XMStoreFloat4x4(&InverseViewData.ViewProjectionMatrix, XMMatrixTranspose(ViewProjection));
 
 	memcpy(CurrentFrame.DeferredPassMappedData, &InverseViewData, sizeof(DeferredPassConstant));
 

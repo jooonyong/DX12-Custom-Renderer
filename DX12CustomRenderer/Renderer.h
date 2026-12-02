@@ -104,6 +104,8 @@ struct DeferredPassConstant
 	DirectX::XMFLOAT4X4 InverseViewMatrix;
 	DirectX::XMFLOAT3 CameraPosition;
 	UINT SampleFrameIndex;
+
+	DirectX::XMFLOAT4X4 ViewProjectionMatrix;
 };
 
 struct DirectionalLightConstant

@@ -15,6 +15,7 @@ cbuffer InverseViewMatrix : register(b0)
     float4x4 InverseViewMatrix;
     float3 CameraPosition;
     uint SampleFrameIndex;
+    float4x4 ViewProjectionMatrix;
 }
 
 cbuffer DirLgtBuffer : register(b1)
@@ -135,6 +136,56 @@ float CalculateShadowFactor(float3 WorldPosition)
     return LitCount / 9.0f;
 }
 
+bool TraceSSR(float3 WorldPosition, float3 Normal, out float2 HitUV)
+{
+    HitUV = float2(0.0f, 0.0f);
+    
+    float3 InRay = normalize(WorldPosition - CameraPosition);
+    float3 OutRayDirection = normalize(reflect(InRay, Normal));
+    
+    float3 RayPosition = WorldPosition + Normal * 0.03f;
+    const int MaxSteps = 96;
+    const float StepLength = 0.1f;
+    const float Thickness = 0.002f;
+    
+    for (int i = 0; i < MaxSteps;i++)
+    {
+        RayPosition += OutRayDirection * StepLength;
+        
+        float4 ProjectedPosition = mul(float4(RayPosition, 1.0f), ViewProjectionMatrix);
+        if(ProjectedPosition.w <= 0.0f)
+        {
+            continue;
+        }
+        
+        float3 NDC = ProjectedPosition.xyz / ProjectedPosition.w;
+        float2 UV;
+        UV.x = NDC.x * 0.5f + 0.5f;
+        UV.y = -NDC.y * 0.5f + 0.5f;
+        
+        if (UV.x < 0.0f || UV.x > 1.0f || UV.y < 0.0f || UV.y > 1.0f)
+        {
+            break;
+        }
+        
+        float SceneZ = SceneDepth.Sample(PointSampler, UV).r;
+        
+        if (SceneZ >= 1.0f)
+        {
+            continue;
+        }
+        
+        float3 HitWorldPosition = ReconstructWorldPosition(UV, SceneZ);
+        
+        if (length(RayPosition - HitWorldPosition) < Thickness)
+        {
+            HitUV = UV;
+            return true;
+        }
+    }
+    return false;
+}
+
 VSOutput VSMain(uint VertexID : SV_VertexID)
 {
     VSOutput Output;
@@ -217,6 +268,15 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     {
         //Raster
         ShadowFactor = CalculateShadowFactor(WorldPosition);
+        float2 HitUV;
+        if(TraceSSR(WorldPosition, N, HitUV))
+        {
+            return float4(1.0f, 1.0f, 1.0f, 1.0f);
+        }
+        else
+        {
+            return float4(0.0f, 0.0f, 0.0f, 1.0f);
+        }
         //return float4(ShadowFactor, ShadowFactor, ShadowFactor, 1.0f);
     }
     
