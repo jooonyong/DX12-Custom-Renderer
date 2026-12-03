@@ -156,7 +156,8 @@ public:
 	void RenderGBufferPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex);
 	void RenderShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame);
 	void RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle* ReflectionInputSRV = nullptr);
-	void RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame);
+	void RenderSSRPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame);
+	void RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, D3D12DescriptorHandle& InputSRV);
 	void RenderRaytracingPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
 	void RenderRaytracedShadowPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
 	void RenderRaytracedReflectionPass(ID3D12GraphicsCommandList4* CommandList, FrameResource& Frame);
@@ -178,6 +179,9 @@ public:
 	bool CreateDeferredLightingRootSignature();
 	bool CreateDeferredLightingPipelineState();
 
+	bool CreateSSRRootSignature();
+	bool CreateSSRPipelineState();
+
 	bool CreateToneMappingRootSignature();
 	bool CreateToneMappingPipelineState();
 
@@ -191,6 +195,7 @@ public:
 	bool CreateDepthBuffer();
 	bool CreateShadowMap();
 	bool CreateGBuffers(uint32_t Width, uint32_t Height);
+	bool CreateSSRSceneColor(uint32_t Width, uint32_t Height);
 	bool CreateSceneColor(uint32_t Width, uint32_t Height);
 
 	bool CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::ComPtr<ID3D12Resource>& OutResource, void** OutMappedData);
@@ -262,6 +267,9 @@ private:
 	Microsoft::WRL::ComPtr<IDxcBlob> DeferredLightingVertexShader;
 	Microsoft::WRL::ComPtr<IDxcBlob> DeferredLightingPixelShader;
 
+	Microsoft::WRL::ComPtr<IDxcBlob> SSRVertexShader;
+	Microsoft::WRL::ComPtr<IDxcBlob> SSRPixelShader;
+
 	Microsoft::WRL::ComPtr<IDxcBlob> ToneMappingVertexShader;
 	Microsoft::WRL::ComPtr<IDxcBlob> ToneMappingPixelShader;
 	
@@ -328,6 +336,15 @@ private:
 
 	UINT Width;
 	UINT Height;
+	
+	Microsoft::WRL::ComPtr<ID3D12Resource> SSRSceneColor;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> SSRRTVHeap;
+
+	Microsoft::WRL::ComPtr<ID3D12RootSignature> SSRRootSignature;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> SSRPipelineState;
+
+	D3D12_CPU_DESCRIPTOR_HANDLE SSRSceneColorRTV{};
+	D3D12DescriptorHandle SSRSceneColorSRV;
 	
 	D3D12DescriptorHandle RaytracingTLASSRV;
 	D3D12DescriptorHandle RaytracingOutputUAV;

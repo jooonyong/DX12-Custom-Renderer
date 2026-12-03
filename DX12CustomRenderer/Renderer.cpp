@@ -184,6 +184,10 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 	{
 		return false;
 	}
+	if (!CreateSSRSceneColor(Width, Height))
+	{
+		return false;
+	}
 	if (!CreateShaders())
 	{
 		return false;
@@ -210,6 +214,14 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 		return false;
 	}
 	if (!CreateDeferredLightingPipelineState())
+	{
+		return false;
+	}
+	if (!CreateSSRRootSignature())
+	{
+		return false;
+	}
+	if (!CreateSSRPipelineState())
 	{
 		return false;
 	}
@@ -440,7 +452,29 @@ void Renderer::RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList
 	CommandList->DrawInstanced(3, 1, 0, 0);
 }
 
-void Renderer::RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame)
+void Renderer::RenderSSRPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame)
+{
+	CommandList->SetPipelineState(SSRPipelineState.Get());
+	CommandList->SetGraphicsRootSignature(SSRRootSignature.Get());
+
+	ID3D12DescriptorHeap* Heaps[] = {SRVDescriptorAllocator.GetHeap()};
+	CommandList->SetDescriptorHeaps(1, Heaps);
+
+	CommandList->RSSetViewports(1, &Viewport);
+	CommandList->RSSetScissorRects(1, &ScissorRect);
+
+	CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+	CommandList->OMSetRenderTargets(1, &SSRSceneColorRTV, FALSE, nullptr);
+
+	CommandList->SetGraphicsRootDescriptorTable(0, SceneColorSRV.GPU);
+	CommandList->SetGraphicsRootDescriptorTable(1, GBufferDescriptorTable.GPU);
+	CommandList->SetGraphicsRootConstantBufferView(2, Frame.DeferredPassConstantBuffer->GetGPUVirtualAddress());
+
+	CommandList->DrawInstanced(3, 1, 0, 0);
+}
+
+void Renderer::RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, D3D12DescriptorHandle& InputSRV)
 {
 	ID3D12Resource* CurrentBackBuffer = SwapChain.GetCurrentBackBuffer();
 	UINT32 CurrentIndex = SwapChain.GetBackBufferIndex();
@@ -472,7 +506,7 @@ void Renderer::RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameRe
 	CommandList->SetDescriptorHeaps(1, DescriptorHeaps);
 
 	Exposure = 0.75f;
-	CommandList->SetGraphicsRootDescriptorTable(0, SceneColorSRV.GPU);
+	CommandList->SetGraphicsRootDescriptorTable(0, InputSRV.GPU);
 	CommandList->SetGraphicsRoot32BitConstants(1, 1, &Exposure, 0);
 	CommandList->DrawInstanced(3, 1, 0, 0);
 
@@ -822,6 +856,20 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 				CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 4, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 4);
 			}
 		);
+		Graph.AddPass("SSRCompositePass",
+			{
+				{ GBufferA.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ GBufferB.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ GBufferC.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ DepthBuffer.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ SceneColor.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ SSRSceneColor.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, RenderGraphAccess::Write }
+			},
+			[&](ID3D12GraphicsCommandList* CommandList)
+			{
+				Renderer::RenderSSRPass(CommandList, CurrentFrame);
+			}
+		);
 	}
 	else if (CurrentRenderMode == RenderMode::E_Hybrid)
 	{
@@ -939,14 +987,19 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 		);
 	}
 	
+	const bool bRaster = CurrentRenderMode == RenderMode::E_Raster;
+
+	ID3D12Resource* ToneMapInput = bRaster ? SSRSceneColor.Get() : SceneColor.Get();
+	D3D12DescriptorHandle ToneMapInputSRV = bRaster ? SSRSceneColorSRV : SceneColorSRV;
+
 	Graph.AddPass("ToneMapping",
 		{
-			{ SceneColor.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read}
+			{ ToneMapInput, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read}
 		},
 		[&](ID3D12GraphicsCommandList* CommandList)
 		{
 			CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 6);
-			Renderer::RenderToneMapping(CommandList, CurrentFrame);
+			Renderer::RenderToneMapping(CommandList, CurrentFrame, ToneMapInputSRV);
 			CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, EndIndex + 6);
 			CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 6, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 6);
 		}
@@ -1770,6 +1823,123 @@ bool Renderer::CreateDeferredLightingPipelineState()
 	return true;
 }
 
+bool Renderer::CreateSSRRootSignature()
+{
+	D3D12_DESCRIPTOR_RANGE SceneColorRange{};
+	SceneColorRange.NumDescriptors = 1;
+	SceneColorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	SceneColorRange.RegisterSpace = 0;
+	SceneColorRange.BaseShaderRegister = 0; //t0 SceneColor texture
+	SceneColorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_DESCRIPTOR_RANGE GBufferRange{};
+	GBufferRange.NumDescriptors = 4;
+	GBufferRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	GBufferRange.RegisterSpace = 0;
+	GBufferRange.BaseShaderRegister = 1; //t1 Normal texture
+	GBufferRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParams[3]{};
+
+	RootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParams[0].DescriptorTable.NumDescriptorRanges = 1;
+	RootParams[0].DescriptorTable.pDescriptorRanges = &SceneColorRange;
+	RootParams[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	RootParams[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParams[1].DescriptorTable.NumDescriptorRanges = 1;
+	RootParams[1].DescriptorTable.pDescriptorRanges = &GBufferRange;
+	RootParams[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	RootParams[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	RootParams[2].Constants.RegisterSpace = 0;
+	RootParams[2].Constants.ShaderRegister = 0; //b0
+	RootParams[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	D3D12_STATIC_SAMPLER_DESC SamplerDesc[2]{};
+	for (int i = 0; i < 2; i++)
+	{
+		SamplerDesc[i].Filter = i == 0 ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+		SamplerDesc[i].AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		SamplerDesc[i].AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		SamplerDesc[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		SamplerDesc[i].MipLODBias = 0.0f;
+		SamplerDesc[i].MaxAnisotropy = 1;
+		SamplerDesc[i].ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+		SamplerDesc[i].BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+		SamplerDesc[i].MinLOD = 0.0f;
+		SamplerDesc[i].MaxLOD = D3D12_FLOAT32_MAX;
+		SamplerDesc[i].ShaderRegister = i; ///s0, s1
+		SamplerDesc[i].RegisterSpace = 0;
+		SamplerDesc[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+	}
+
+	D3D12_ROOT_SIGNATURE_DESC RootDesc{};
+	RootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+	RootDesc.NumParameters = 3;
+	RootDesc.NumStaticSamplers = 2;
+	RootDesc.pParameters = RootParams;
+	RootDesc.pStaticSamplers = SamplerDesc;
+
+	Microsoft::WRL::ComPtr<ID3DBlob> SerializedRootSignature;
+	Microsoft::WRL::ComPtr<ID3DBlob> ErrorBlob;
+	if (FAILED(D3D12SerializeRootSignature(&RootDesc, D3D_ROOT_SIGNATURE_VERSION_1_0, &SerializedRootSignature, &ErrorBlob)))
+	{
+		if (ErrorBlob)
+		{
+			OutputDebugStringA(static_cast<const char*>(ErrorBlob->GetBufferPointer()));
+		}
+		return false;
+	}
+
+	if (FAILED(Device.GetDevice()->CreateRootSignature(0, SerializedRootSignature->GetBufferPointer(), SerializedRootSignature->GetBufferSize(), IID_PPV_ARGS(&SSRRootSignature))))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool Renderer::CreateSSRPipelineState()
+{
+	D3D12_SHADER_BYTECODE VS;
+	D3D12_SHADER_BYTECODE PS;
+	VS.pShaderBytecode = SSRVertexShader->GetBufferPointer();
+	VS.BytecodeLength = SSRVertexShader->GetBufferSize();
+
+	PS.pShaderBytecode = SSRPixelShader->GetBufferPointer();
+	PS.BytecodeLength = SSRPixelShader->GetBufferSize();
+
+	D3D12_GRAPHICS_PIPELINE_STATE_DESC PipelineStateDesc{};
+	PipelineStateDesc.pRootSignature = SSRRootSignature.Get();
+	PipelineStateDesc.VS = VS;
+	PipelineStateDesc.PS = PS;
+	PipelineStateDesc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+	PipelineStateDesc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+	PipelineStateDesc.RasterizerState.DepthClipEnable = TRUE;
+
+	PipelineStateDesc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+
+	PipelineStateDesc.DepthStencilState.DepthEnable = FALSE;
+	PipelineStateDesc.DepthStencilState.StencilEnable = FALSE;
+
+	PipelineStateDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+
+	PipelineStateDesc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+	PipelineStateDesc.NumRenderTargets = 1;
+
+	PipelineStateDesc.SampleDesc.Count = 1;
+	PipelineStateDesc.SampleMask = UINT_MAX;
+
+	HRESULT Result = Device.GetDevice()->CreateGraphicsPipelineState(&PipelineStateDesc, IID_PPV_ARGS(&SSRPipelineState));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	return true;
+}
+
 bool Renderer::CreateToneMappingRootSignature()
 {
 	D3D12_DESCRIPTOR_RANGE SRVRange{};
@@ -2091,6 +2261,18 @@ bool Renderer::CreateShaders()
 	{
 		return false;
 	}
+
+	SSRVertexShader = CompileShader(L"SSRComposite.hlsl", L"VSMain", L"vs_6_0");
+	if (!SSRVertexShader)
+	{
+		return false;
+	}
+	SSRPixelShader = CompileShader(L"SSRComposite.hlsl", L"PSMain", L"ps_6_0");
+	if (!SSRPixelShader)
+	{
+		return false;
+	}
+
 	ToneMappingVertexShader = CompileShader(L"ToneMapping.hlsl", L"VSMain", L"vs_6_0");
 	if (!ToneMappingVertexShader)
 	{
@@ -2582,6 +2764,65 @@ bool Renderer::CreateGBuffers(uint32_t Width, uint32_t Height)
 	Device.GetDevice()->CreateShaderResourceView(GBufferC.Get(), &GBufferASRVDesc, SRVDescriptorAllocator.GetCPUHandle(GBufferDescriptorTable, 2));
 	Device.GetDevice()->CreateShaderResourceView(GBufferVelocity.Get(), &GBufferBSRVDesc, GBufferVelocitySRV.CPU);
 
+	return true;
+}
+
+bool Renderer::CreateSSRSceneColor(uint32_t Width, uint32_t Height)
+{
+	D3D12_RESOURCE_DESC SceneColorDesc = SceneColor->GetDesc();
+	SceneColorDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+
+	D3D12_CLEAR_VALUE ClearValue{};
+	ClearValue.Format = SceneColorDesc.Format;
+	ClearValue.Color[3] = 1.0f;
+
+	D3D12_HEAP_PROPERTIES HeapProp{};
+	HeapProp.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+	HRESULT Result = Device.GetDevice()->CreateCommittedResource(&HeapProp, D3D12_HEAP_FLAG_NONE, &SceneColorDesc, D3D12_RESOURCE_STATE_RENDER_TARGET,
+		&ClearValue, IID_PPV_ARGS(&SSRSceneColor));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	StateTracker.RegisterResource(SSRSceneColor.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
+
+	D3D12_DESCRIPTOR_HEAP_DESC HeapDesc{};
+	HeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+	HeapDesc.NumDescriptors = 1;	
+
+	// RTV Heap
+	D3D12_DESCRIPTOR_HEAP_DESC HeapDesc{};
+	HeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+	HeapDesc.NumDescriptors = 1;
+
+	Result = Device.GetDevice()->CreateDescriptorHeap(&HeapDesc, IID_PPV_ARGS(&SSRRTVHeap));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	D3D12_RENDER_TARGET_VIEW_DESC RTVDesc{};
+	RTVDesc.Format = SceneColorDesc.Format;
+	RTVDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+
+	SSRSceneColorRTV = SSRRTVHeap->GetCPUDescriptorHandleForHeapStart();
+	Device.GetDevice()->CreateRenderTargetView(SSRSceneColor.Get(), &RTVDesc, SSRSceneColorRTV);
+
+	SSRSceneColorSRV = SRVDescriptorAllocator.Allocate(1);
+
+	if (!SSRSceneColorSRV.IsValid())
+	{
+		return false;
+	}
+	D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
+	SRVDesc.Format = SceneColorDesc.Format;
+	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+	SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	SRVDesc.Texture2D.MipLevels = 1;
+
+	Device.GetDevice()->CreateShaderResourceView(SSRSceneColor.Get(), &SRVDesc, SSRSceneColorSRV.CPU);
 	return true;
 }
 
