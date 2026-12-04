@@ -30,6 +30,11 @@ float3 ReconstructWorldPosition(float2 UV, float Depth)
     return WorldPosition.xyz;
 }
 
+float3 FresnelSchlick(float CosTheta, float3 F0)
+{
+    return F0 + (1.0f - F0) * pow(1.0f - CosTheta, 5.0f);
+}
+
 bool TraceSSR(float3 WorldPosition, float3 Normal, out float2 HitUV)
 {
     HitUV = float2(0.0f, 0.0f);
@@ -147,7 +152,46 @@ VSOutput VSMain(uint VertexID : SV_VertexID)
     return Output;
 }
 
-float4 PSMain() : SV_TARGET0
+float4 PSMain(VSOutput Input) : SV_TARGET0
 {
-	return float4(1.0f, 1.0f, 1.0f, 1.0f);
+    int2 Pixel = Input.Position.xy;
+    
+    float3 BaseColor = SceneColorTexture.Load(int3(Pixel, 0)).rgb;
+    float Depth = SceneDepth.Load(int3(Pixel, 0)).r;   
+    
+    if(Depth >= 1.0f)
+    {
+        return float4(BaseColor, 1.0f);
+    }
+    
+    float3 WorldPosition = ReconstructWorldPosition(Input.UV, Depth);
+    float3 Normal = normalize(GBufferB.Load(int3(Pixel, 0)).xyz); 
+    float2 UV = float2(0.0f, 0.0f);
+    
+    float3 ReflectionColor = float3(0.0f, 0.0f, 0.0f);
+    
+    if(TraceSSR(WorldPosition, Normal, UV))
+    {
+        ReflectionColor = SceneColorTexture.SampleLevel(PointSampler, UV, 0).rgb;
+    }
+    else
+    {
+        return float4(BaseColor, 1.0f);
+    }
+    float3 Albedo = GBufferA.Load(int3(Pixel, 0)).rgb;
+    float Roughness = GBufferC.Load(int3(Pixel, 0)).r;
+    float Metallic = GBufferC.Load(int3(Pixel, 0)).g;
+    
+    float3 V = normalize(CameraPosition - WorldPosition);
+    float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), Albedo, Metallic);
+
+    float3 Fresnel = FresnelSchlick(saturate(dot(Normal, V)), F0);
+
+    float RoughnessWeight = pow(1.0f - Roughness, 2.0f);
+
+    float3 ReflectionWeight = saturate(Fresnel * RoughnessWeight);
+
+    float3 FinalColor = lerp(BaseColor,ReflectionColor, ReflectionWeight);
+
+    return float4(FinalColor, 1.0f);
 }
