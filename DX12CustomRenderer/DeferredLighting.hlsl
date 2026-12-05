@@ -36,6 +36,22 @@ cbuffer ShadowSettings : register(b3)
     uint UseRaytracedShadow;
 };
 
+struct PointLight
+{
+    float3 Position;
+    float Range;
+    float3 Color;
+    float Intensity;
+};
+
+cbuffer PointLightConstant : register(b4)
+{
+    PointLight PointLights[8];
+    
+    uint PointLightCount;
+    uint3 Padding;
+}
+
 struct VSOutput
 {
     float4 Position : SV_POSITION;
@@ -136,6 +152,55 @@ float CalculateShadowFactor(float3 WorldPosition)
     return LitCount / 9.0f;
 }
 
+float3 EvaluatePointLight(PointLight Light, float3 WorldPosition, float3 N, float3 V, float3 Albedo,
+    float Roughness, float Metallic, float3 F0)
+{
+    float3 L = normalize(Light.Position - WorldPosition);
+    float Distance = length(Light.Position - WorldPosition);
+    
+    if (Light.Range <= 0.0f || Distance >= Light.Range)
+    {
+        return float3(0.0f, 0.0f, 0.0f);
+    }
+
+    float NdotL = saturate(dot(N, L));
+    float NdotV = saturate(dot(N, V));
+    float3 H = normalize(V + L);
+    if (NdotL <= 0.0f || NdotV <= 0.0f)
+    {
+        return float3(0.0f, 0.0f, 0.0f);
+    }
+    
+    float D = DistributionGGX(N, H, Roughness);
+    float G = GeometrySmith(N, V, L, Roughness);
+    float3 F = FresnelSchlick(saturate(dot(H, V)), F0);
+    
+    float3 Numerator = D * G * F;
+    float Denominator = max(4.0f * NdotV * NdotL, 0.001f);
+
+    float3 Specular = Numerator / Denominator;
+
+    float3 kS = F;
+    float3 kD = (1.0f - kS) * (1.0f - Metallic);
+
+    float3 Diffuse = kD * Albedo / PI;
+    
+    // Distance Attenuation 계산
+    float DistanceSquared = max(Distance * Distance, 0.0001f);
+    float NormalizedDistance = saturate(Distance / Light.Range);
+
+    float Falloff = 1.0f - pow(NormalizedDistance, 4.0f);
+    Falloff *= Falloff;
+
+    float Attenuation = Falloff / DistanceSquared;
+
+    // (Diffuse + Specular) * Radiance * NdotL 반환
+    float3 Radiance = Light.Color * Light.Intensity * Attenuation;
+    float3 DirectLighting = (Diffuse + Specular) * Radiance * NdotL;
+
+    return DirectLighting;
+}
+
 VSOutput VSMain(uint VertexID : SV_VertexID)
 {
     VSOutput Output;
@@ -228,6 +293,12 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     float3 DirectLighting = (Diffuse + Specular) * Radiance * NdotL;
     DirectLighting *= ShadowFactor;
 
+    for (int i = 0; i < min(PointLightCount, 8); i++)
+    {
+        //PointLight마다 PBR 계산
+        DirectLighting += EvaluatePointLight(PointLights[i], WorldPosition, N, V, Albedo, Roughness, Metallic, F0);
+    }
+    
     float3 Ambient = Albedo * AmbientIntensity;
 
     float3 FinalColor = DirectLighting + Ambient + ReflectionFactor;

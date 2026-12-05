@@ -36,6 +36,11 @@ Renderer::~Renderer()
 			Frame[i].DirLgtConstantBuffer->Unmap(0, nullptr);
 			Frame[i].DirLgtConstantBufferMappedData = nullptr;
 		}
+		if (Frame[i].PointLgtConstantBuffer)
+		{
+			Frame[i].PointLgtConstantBuffer->Unmap(0, nullptr);
+			Frame[i].PointLgtConstantBufferMappedData = nullptr;
+		}
 		if (Frame[i].ShadowPassConstantBuffer)
 		{
 			Frame[i].ShadowPassConstantBuffer->Unmap(0, nullptr);
@@ -135,6 +140,8 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 		CreateMappedConstantBuffer(sizeof(SceneConstant), Frame[i].SceneConstantBuffer, &Frame[i].SceneConstantBufferMappedData);
 		//DirectionalLight ConstantBuffer¿ë UploadHeap
 		CreateMappedConstantBuffer(sizeof(DirectionalLightConstant), Frame[i].DirLgtConstantBuffer, &Frame[i].DirLgtConstantBufferMappedData);
+		//PointLight ConstantBuffer UploadHeap
+		CreateMappedConstantBuffer(sizeof(PointLightConstant), Frame[i].PointLgtConstantBuffer, &Frame[i].PointLgtConstantBufferMappedData);
 		//ShadowPassConstant ConstantBuffer¿ë UploadHeap
 		CreateMappedConstantBuffer(sizeof(ShadowPassConstant), Frame[i].ShadowPassConstantBuffer, &Frame[i].ShadowPassMappedData);
 		//DeferredLighting ConstantBuffer
@@ -445,10 +452,13 @@ void Renderer::RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList
 	else if (CurrentRenderMode == RenderMode::E_Hybrid)
 	{
 		CommandList->SetGraphicsRootDescriptorTable(4, RaytracedShadowSRV.GPU); //t4
-		CommandList->SetGraphicsRoot32BitConstant(5, 1, 0);		
+		CommandList->SetGraphicsRoot32BitConstant(5, 1, 0); //b3
 	}
+
 	auto ReflectionHandle = ReflectionInputSRV ? ReflectionInputSRV->GPU : RaytracedReflectionSRV.GPU;
 	CommandList->SetGraphicsRootDescriptorTable(6, ReflectionHandle); //t5
+	CommandList->SetGraphicsRootConstantBufferView(7, Frame.PointLgtConstantBuffer->GetGPUVirtualAddress()); //b4
+
 	CommandList->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -747,6 +757,24 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	
 	UpdateShadowPassConstant(CurrentFrame);
 	
+	PointLgtData.NumLights = 2;
+
+	PointLgtData.Lights[0] = {
+		{-2.0f, 3.0f, 0.0f},
+		8.0f,
+		{1.0f, 0.1f, 0.1f},
+		8.0f
+	};
+
+	PointLgtData.Lights[1] = {
+		{2.0f, 3.0f, 0.0f},
+		8.0f,
+		{0.1f, 0.2f, 1.0f},
+		8.0f
+	};
+
+	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
+
 	DeferredPassConstant InverseViewData;
 	DirectX::XMMATRIX InverseViewProjection = DirectX::XMMatrixInverse(nullptr, ViewProjection);
 	DirectX::XMStoreFloat4x4(&InverseViewData.InverseViewMatrix, XMMatrixTranspose(InverseViewProjection));
@@ -1684,7 +1712,7 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	ReflectionRange.BaseShaderRegister = 5; //t5
 	ReflectionRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER RootParams[7]{};
+	D3D12_ROOT_PARAMETER RootParams[8]{};
 	RootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	RootParams[0].DescriptorTable.NumDescriptorRanges = 1;
 	RootParams[0].DescriptorTable.pDescriptorRanges = &SRVRange;
@@ -1720,6 +1748,11 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	RootParams[6].DescriptorTable.NumDescriptorRanges = 1;
 	RootParams[6].DescriptorTable.pDescriptorRanges = &ReflectionRange;
 	RootParams[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	RootParams[7].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	RootParams[7].Descriptor.RegisterSpace = 0;
+	RootParams[7].Descriptor.ShaderRegister = 4; //b4
+	RootParams[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
 	D3D12_STATIC_SAMPLER_DESC GBufferSamplerDesc{};
 	//GBuffer Sampler

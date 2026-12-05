@@ -66,6 +66,9 @@ struct FrameResource
 	Microsoft::WRL::ComPtr<ID3D12Resource> DirLgtConstantBuffer = nullptr;
 	void* DirLgtConstantBufferMappedData = nullptr;
 
+	Microsoft::WRL::ComPtr<ID3D12Resource> PointLgtConstantBuffer = nullptr;
+	void* PointLgtConstantBufferMappedData = nullptr;
+
 	Microsoft::WRL::ComPtr<ID3D12Resource> ShadowPassConstantBuffer;
 	void* ShadowPassMappedData = nullptr;
 
@@ -114,6 +117,21 @@ struct DirectionalLightConstant
 	float Intensity = 1.0f;
 	DirectX::XMFLOAT3 Color{ 1.0f,1.0f,1.0f };
 	float AmbientIntensity = 0.5f;
+};
+
+struct PointLightGPU
+{
+	DirectX::XMFLOAT3 Position{};
+	float Range = 1.0f;
+
+	DirectX::XMFLOAT3 Color{ 1.0f, 1.0f, 1.0f };
+	float Intensity = 1.0f;
+};
+struct PointLightConstant
+{
+	PointLightGPU Lights[8];
+	UINT NumLights;
+	UINT Padding[3];
 };
 
 struct ShadowPassConstant
@@ -282,6 +300,7 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> ToneMappingPipelineState = nullptr;
 
 	DirectionalLightConstant DirLgtData{};
+	PointLightConstant PointLgtData{};
 
 	D3D12ResourceUploader ResourceUploader{};
 	D3D12DescriptorAllocator SRVDescriptorAllocator;
