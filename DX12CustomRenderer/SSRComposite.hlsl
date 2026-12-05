@@ -83,7 +83,12 @@ bool TraceSSR(float3 WorldPosition, float3 Normal, out float2 HitUV)
         float HitDistance = length(HitWorldPosition - CameraPosition);
         float CurrentDepthDifference = RayDistance - HitDistance;
         
-        if (HasPreviousDepth && PreviousDepthDifference < 0.0f && CurrentDepthDifference > 0.0f)
+        float PreviousRayDistance = length(PreviousRayPosition - CameraPosition);
+        float PreviousSceneDistance = PreviousRayDistance - PreviousDepthDifference;
+        float SceneDepthJump = abs(HitDistance - PreviousSceneDistance);
+        
+        if (HasPreviousDepth && PreviousDepthDifference < 0.0f && CurrentDepthDifference > 0.0f
+            && SceneDepthJump <= 0.5f && CurrentDepthDifference < 0.2f)
         {
             HitUV = UV;
             

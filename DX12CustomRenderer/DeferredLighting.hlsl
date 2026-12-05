@@ -218,16 +218,6 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     {
         //Raster
         ShadowFactor = CalculateShadowFactor(WorldPosition);
-        float2 HitUV;
-        if(TraceSSR(WorldPosition, N, HitUV))
-        {
-            return float4(1.0f, 1.0f, 1.0f, 1.0f);
-        }
-        else
-        {
-            return float4(0.0f, 0.0f, 0.0f, 1.0f);
-        }
-        //return float4(ShadowFactor, ShadowFactor, ShadowFactor, 1.0f);
     }
     
     float3 kS = F;

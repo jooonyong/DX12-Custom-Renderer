@@ -2788,10 +2788,6 @@ bool Renderer::CreateSSRSceneColor(uint32_t Width, uint32_t Height)
 
 	StateTracker.RegisterResource(SSRSceneColor.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET);
 
-	D3D12_DESCRIPTOR_HEAP_DESC HeapDesc{};
-	HeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-	HeapDesc.NumDescriptors = 1;	
-
 	// RTV Heap
 	D3D12_DESCRIPTOR_HEAP_DESC HeapDesc{};
 	HeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
