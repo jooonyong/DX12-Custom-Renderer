@@ -31,6 +31,13 @@
 //#pragma comment(lib, "windowscodecs.lib")
 
 static constexpr UINT MaxRenderObjects = 1024;
+constexpr UINT PointShadowFaceCount = 6;
+struct PointShadowFaceConstant
+{
+	DirectX::XMFLOAT4X4 LightViewProjectionMatrix;
+};
+
+constexpr UINT PointShadowFaceStride = (sizeof(PointShadowFaceConstant) + 255) & ~255;
 
 class IDxcBlob;
 class Camera;
@@ -81,6 +88,9 @@ struct FrameResource
 
 	bool bGpuTimeStampPending = false;
 	Microsoft::WRL::ComPtr<ID3D12Resource> GPUTimeStampBuffer;
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> PointShadowFaceConstantBuffer;
+	uint8_t* PointShadowFaceMappedData = nullptr;
 };
 
 struct ObjectConstant
@@ -174,6 +184,7 @@ public:
 
 	void RenderGBufferPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex);
 	void RenderShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame);
+	void RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame);
 	void RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle* ReflectionInputSRV = nullptr);
 	void RenderSSRPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame);
 	void RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, D3D12DescriptorHandle& InputSRV);
@@ -223,6 +234,7 @@ public:
 	std::unique_ptr<Mesh> CreateMesh(const MeshData& Data);
 
 	void UpdateShadowPassConstant(FrameResource& Frame);
+	void UpdatePointShadowFaceConstants(FrameResource& Frame, const PointLight& Light);
 
 	void UpdateShadowViewport(UINT Width, UINT Height);
 	void UpdateViewport(UINT Width, UINT Height);
@@ -243,6 +255,7 @@ public:
 	bool CreateReflectionHistoryTexture(UINT Width, UINT Height);
 	bool CreateDepthHistoryTexture(UINT Width, UINT Height);
 	bool CreateNormalHistoryTexture(UINT Width, UINT Height);
+	bool CreatePointLightShadowMap();
 
 	bool CreateRaytracingGlobalRootSignature();
 	bool CreateRaytracingStateObject();
@@ -325,6 +338,12 @@ private:
 	D3D12_CPU_DESCRIPTOR_HANDLE ShadowDSV;
 	D3D12DescriptorHandle ShadowSRV;
 	
+	Microsoft::WRL::ComPtr<ID3D12Resource> PointLightShadowDepthTexture;
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> PointLightShadowDSVHeap;
+
+	D3D12_CPU_DESCRIPTOR_HANDLE PointLightShadowDSV[PointShadowFaceCount]{};
+	D3D12DescriptorHandle PointLightShadowSRV;
+
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> GBufferRTVDescriptorHeap;
 	D3D12DescriptorHandle GBufferDescriptorTable;
 

@@ -56,6 +56,12 @@ Renderer::~Renderer()
 			Frame[i].ReflectionAccumulationConstantBuffer->Unmap(0, nullptr);
 			Frame[i].ReflectionAccumulationMappedData = nullptr;
 		}
+		if (Frame[i].PointShadowFaceConstantBuffer)
+		{
+			Frame[i].PointShadowFaceConstantBuffer->Unmap(0, nullptr);
+			Frame[i].PointShadowFaceMappedData = nullptr;
+		}
+
 	}
 	if (DepthBuffer)
 	{
@@ -148,6 +154,8 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 		CreateMappedConstantBuffer(sizeof(DeferredPassConstant), Frame[i].DeferredPassConstantBuffer, &Frame[i].DeferredPassMappedData);
 		//ReflectionAccumulation ConstantBuffer
 		CreateMappedConstantBuffer(sizeof(ReflectionAccumulationConstant), Frame[i].ReflectionAccumulationConstantBuffer, &Frame[i].ReflectionAccumulationMappedData);
+		//CubeShadowMap Face ConstantBuffer
+		CreateMappedConstantBuffer(PointShadowFaceStride * PointShadowFaceCount, Frame[i].PointShadowFaceConstantBuffer, reinterpret_cast<void**>(&Frame[i].PointShadowFaceMappedData));
 	}
 	//CommandList는 1개만 있어도 됨
 	if (!CommandContext.Initialize(&Device, Frame[0].CommandAllocator.Get()))
@@ -184,6 +192,10 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 		return false;
 	}
 	if (!CreateShadowMap())
+	{
+		return false;
+	}
+	if (!CreatePointLightShadowMap())
 	{
 		return false;
 	}
@@ -421,6 +433,66 @@ void Renderer::RenderShadowPass(ID3D12GraphicsCommandList* CommandList,std::vect
 
 	QueryPerformanceCounter(&PassEnd);
 	ShadowRecordingTime = static_cast<double>(PassEnd.QuadPart - PassStart.QuadPart) * 1000.0 / static_cast<double>(RecordingTimerFrequency.QuadPart);
+}
+
+void Renderer::RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame)
+{
+	constexpr UINT ShadowSize = 1024;
+
+	D3D12_VIEWPORT Viewport{};
+	Viewport.TopLeftX = 0.0f;
+	Viewport.TopLeftY = 0.0f;
+	Viewport.Width = static_cast<float>(ShadowSize);
+	Viewport.Height = static_cast<float>(ShadowSize);
+	Viewport.MinDepth = 0.0f;
+	Viewport.MaxDepth = 1.0f;
+
+	D3D12_RECT Scissor{};
+	Scissor.left = 0;
+	Scissor.top = 0;
+	Scissor.right = ShadowSize;
+	Scissor.bottom = ShadowSize;
+
+	CommandList->SetPipelineState(ShadowPipelineState.Get());
+
+	CommandList->SetGraphicsRootSignature(ShadowRootSignature.Get());
+
+	CommandList->RSSetViewports(1, &Viewport);
+	CommandList->RSSetScissorRects(1, &Scissor);
+
+	CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+	constexpr UINT ObjectStride = (sizeof(ObjectConstant) + 255) & ~255;
+
+	const D3D12_GPU_VIRTUAL_ADDRESS ObjectBufferAddress = Frame.ObjectConstantBuffer->GetGPUVirtualAddress();
+	const D3D12_GPU_VIRTUAL_ADDRESS FaceBufferAddress = Frame.PointShadowFaceConstantBuffer->GetGPUVirtualAddress();
+
+	for (UINT Face = 0; Face < PointShadowFaceCount; ++Face)
+	{
+		// 1. Face별 DSV 선택
+		D3D12_CPU_DESCRIPTOR_HANDLE DSV = PointLightShadowDSV[Face];
+		CommandList->OMSetRenderTargets(0, nullptr, FALSE, &DSV);
+
+		// 2. Depth 초기화
+		CommandList->ClearDepthStencilView(DSV, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
+
+		// 3. 해당 Face의 ViewProjection CBV
+		CommandList->SetGraphicsRootConstantBufferView(1, FaceBufferAddress + Face * PointShadowFaceStride);
+
+		// 4. Scene의 모든 Mesh 렌더링
+		for (const DrawCommand& Draw : DrawCommands)
+		{
+			const auto& VBView = Draw.Mesh->GetVertexBufferView();
+			const auto& IBView = Draw.Mesh->GetIndexBufferView();
+
+			CommandList->IASetVertexBuffers(0, 1, &VBView);
+			CommandList->IASetIndexBuffer(&IBView);
+
+			// Object World Matrix
+			CommandList->SetGraphicsRootConstantBufferView(0, ObjectBufferAddress + Draw.ObjectIndex * ObjectStride);
+			CommandList->DrawIndexedInstanced(Draw.IndexCount, 1, Draw.IndexStart, 0, 0);
+		}
+	}
 }
 
 void Renderer::RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle* ReflectionInputSRV)
@@ -759,13 +831,13 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 
 	PointLightConstant PointLgtData;
 
-	const auto& Lights = MainScene.GetPointLights();
-	const size_t LightCount = min(Lights.size(), static_cast<size_t>(MaxPointLights));
+	const auto& PointLights = MainScene.GetPointLights();
+	const size_t LightCount = min(PointLights.size(), static_cast<size_t>(MaxPointLights));
 	PointLgtData.NumLights = LightCount;
 	
 	for (int i = 0; i < LightCount; i++)
 	{
-		const PointLight& Source = Lights[i];
+		const PointLight& Source = PointLights[i];
 		PointLightGPU& Destination = PointLgtData.Lights[i];
 
 		Destination.Position = Source.Position;
@@ -775,6 +847,11 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	}
 
 	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
+
+	if (!PointLights.empty() && PointLights[0].Range > 0.1f)
+	{
+		UpdatePointShadowFaceConstants(CurrentFrame, PointLights[0]);
+	}
 
 	DeferredPassConstant InverseViewData;
 	DirectX::XMMATRIX InverseViewProjection = DirectX::XMMatrixInverse(nullptr, ViewProjection);
@@ -3020,6 +3097,56 @@ void Renderer::UpdateShadowPassConstant(FrameResource& Frame)
 	memcpy(Frame.ShadowPassMappedData, &Data, sizeof(Data));
 }
 
+void Renderer::UpdatePointShadowFaceConstants(FrameResource& Frame, const PointLight& Light)
+{
+	using namespace DirectX;
+
+	constexpr float NearZ = 0.1f;
+	if (Light.Range <= NearZ)
+	{
+		return;
+	}
+	
+	XMVECTOR LightPosition = XMLoadFloat3(&Light.Position);
+
+	// Cube Map의 6개 방향
+	const XMVECTOR Directions[6] =
+	{
+		XMVectorSet(1,  0,  0, 0), // +X
+		XMVectorSet(-1,  0,  0, 0), // -X
+		XMVectorSet(0,  1,  0, 0), // +Y
+		XMVectorSet(0, -1,  0, 0), // -Y
+		XMVectorSet(0,  0,  1, 0), // +Z
+		XMVectorSet(0,  0, -1, 0)  // -Z
+	};
+
+	const XMVECTOR UpVectors[6] =
+	{
+		XMVectorSet(0, 1,  0, 0),
+		XMVectorSet(0, 1,  0, 0),
+		XMVectorSet(0, 0, -1, 0),
+		XMVectorSet(0, 0,  1, 0),
+		XMVectorSet(0, 1,  0, 0),
+		XMVectorSet(0, 1,  0, 0)
+	};
+
+	XMMATRIX ProjectionMatrix = XMMatrixPerspectiveFovLH(XM_PIDIV2, 1.0f, NearZ, Light.Range);
+	for (int i = 0; i < PointShadowFaceCount; i++)
+	{
+		XMVECTOR Target = XMVectorAdd(LightPosition, Directions[i]);
+		XMMATRIX View = XMMatrixLookAtLH(LightPosition, Target, UpVectors[i]);
+		XMMATRIX ViewProjection = View * ProjectionMatrix;
+
+		PointShadowFaceConstant Data{};
+
+		XMStoreFloat4x4(&Data.LightViewProjectionMatrix, XMMatrixTranspose(ViewProjection));
+
+		uint8_t* Destination = Frame.PointShadowFaceMappedData + i * PointShadowFaceStride;
+
+		memcpy(Destination,	&Data, sizeof(Data));
+	}
+}
+
 
 void Renderer::UpdateShadowViewport(UINT Width, UINT Height)
 {
@@ -3458,6 +3585,81 @@ bool Renderer::CreateNormalHistoryTexture(UINT Width, UINT Height)
 
 		Device.GetDevice()->CreateShaderResourceView(NormalHistory[i].Get(), &SRVDesc, NormalHistorySRV[i].CPU);
 	}
+
+	return true;
+}
+
+bool Renderer::CreatePointLightShadowMap()
+{
+	const UINT ShadowMapSize = 1024;
+
+	D3D12_RESOURCE_DESC Desc{};
+	Desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+	Desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	Desc.MipLevels = 1;
+	Desc.Width = ShadowMapSize;
+	Desc.Height = ShadowMapSize;
+	Desc.DepthOrArraySize = 6; // Cube map
+	Desc.SampleDesc.Count = 1;
+	Desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+	Desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+
+	D3D12_CLEAR_VALUE ClearValue{};
+	ClearValue.Format = DXGI_FORMAT_D32_FLOAT;
+	ClearValue.DepthStencil.Depth = 1.0f;
+	ClearValue.DepthStencil.Stencil = 0;
+
+	D3D12_HEAP_PROPERTIES HeapProp{};
+	HeapProp.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+	HRESULT Result = Device.GetDevice()->CreateCommittedResource(&HeapProp, D3D12_HEAP_FLAG_NONE, &Desc, D3D12_RESOURCE_STATE_DEPTH_WRITE, &ClearValue, IID_PPV_ARGS(&PointLightShadowDepthTexture));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	StateTracker.RegisterResource(PointLightShadowDepthTexture.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE);
+
+	D3D12_DESCRIPTOR_HEAP_DESC DSVHeapDesc{};
+	DSVHeapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+	DSVHeapDesc.NumDescriptors = 6;
+	DSVHeapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+	DSVHeapDesc.NodeMask = 0;
+	
+	Result = Device.GetDevice()->CreateDescriptorHeap(&DSVHeapDesc, IID_PPV_ARGS(&PointLightShadowDSVHeap));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	UINT DescriptorSize = Device.GetDevice()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+	D3D12_CPU_DESCRIPTOR_HANDLE StartHandle = PointLightShadowDSVHeap->GetCPUDescriptorHandleForHeapStart();
+
+	for (int i = 0; i < PointShadowFaceCount; i++)
+	{
+		D3D12_DEPTH_STENCIL_VIEW_DESC DSVDesc{};
+		DSVDesc.Format = DXGI_FORMAT_D32_FLOAT;
+		DSVDesc.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY;
+		DSVDesc.Texture2DArray.ArraySize = 1;
+		DSVDesc.Texture2DArray.MipSlice = 0;
+		DSVDesc.Texture2DArray.FirstArraySlice = i;
+
+		PointLightShadowDSV[i] = StartHandle;
+		PointLightShadowDSV[i].ptr += i * DescriptorSize;
+
+		Device.GetDevice()->CreateDepthStencilView(PointLightShadowDepthTexture.Get(), &DSVDesc,PointLightShadowDSV[i]);
+	}
+	PointLightShadowSRV = SRVDescriptorAllocator.Allocate(1);
+
+	D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
+	SRVDesc.Format = DXGI_FORMAT_R32_FLOAT;
+	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+	SRVDesc.TextureCube.MipLevels = 1;
+	SRVDesc.TextureCube.MostDetailedMip = 0;
+	SRVDesc.TextureCube.ResourceMinLODClamp = 0.0f;	
+	SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+
+	Device.GetDevice()->CreateShaderResourceView(PointLightShadowDepthTexture.Get(), &SRVDesc, PointLightShadowSRV.CPU);
 
 	return true;
 }
