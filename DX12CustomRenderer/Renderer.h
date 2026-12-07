@@ -12,6 +12,7 @@
 #include "RenderModel.h"
 #include "RenderObject.h"
 #include "Scene.h"
+#include "Light.h"
 #include "DrawCommand.h"
 #include "D3D12ResourceStateTracker.h"
 #include "RenderGraph.h"
@@ -129,7 +130,7 @@ struct PointLightGPU
 };
 struct PointLightConstant
 {
-	PointLightGPU Lights[8];
+	PointLightGPU Lights[MaxPointLights];
 	UINT NumLights;
 	UINT Padding[3];
 };

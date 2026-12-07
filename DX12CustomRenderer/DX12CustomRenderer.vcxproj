@@ -163,6 +163,7 @@
     <ClInclude Include="DrawCommand.h" />
     <ClInclude Include="GeometryGenerator.h" />
     <ClInclude Include="GLTFLoader.h" />
+    <ClInclude Include="Light.h" />
     <ClInclude Include="RenderGraph.h" />
     <ClInclude Include="RenderRecordingWorker.h" />
     <ClInclude Include="Scene.h" />
@@ -254,12 +255,13 @@
     </None>
   </ItemGroup>
   <ItemGroup>
-    <FxCompile Include="SSRComposite.hlsl">
+    <None Include="SSRComposite.hlsl">
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Pixel</ShaderType>
       <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
-    </FxCompile>
+      <FileType>Document</FileType>
+    </None>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

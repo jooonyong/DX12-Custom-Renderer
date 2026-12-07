@@ -17,3 +17,18 @@ const std::vector<RenderObject>& Scene::GetRenderObjects() const
 	// TODO: insert return statement here
 	return RenderObjects;
 }
+
+bool Scene::AddPointLight(const PointLight& Light)
+{
+	if (PointLights.size() >= MaxPointLights)
+	{
+		return false;
+	}
+	PointLights.push_back(Light);
+	return true;
+}
+
+const std::vector<PointLight>& Scene::GetPointLights() const
+{
+	return PointLights;
+}

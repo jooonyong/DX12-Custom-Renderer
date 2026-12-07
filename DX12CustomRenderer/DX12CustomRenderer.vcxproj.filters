@@ -178,6 +178,9 @@
     <ClInclude Include="RenderRecordingWorker.h">
       <Filter>Source\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="Light.h">
+      <Filter>Source\Scene</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="Triangle.hlsl">
@@ -201,10 +204,8 @@
     <None Include="ReflectionAccumulation.hlsl">
       <Filter>Source\Shaders</Filter>
     </None>
-  </ItemGroup>
-  <ItemGroup>
-    <FxCompile Include="SSRComposite.hlsl">
+    <None Include="SSRComposite.hlsl">
       <Filter>Source\Shaders</Filter>
-    </FxCompile>
+    </None>
   </ItemGroup>
 </Project>

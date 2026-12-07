@@ -756,22 +756,23 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	memcpy(CurrentFrame.DirLgtConstantBufferMappedData, &DirLgtData, sizeof(DirectionalLightConstant));
 	
 	UpdateShadowPassConstant(CurrentFrame);
+
+	PointLightConstant PointLgtData;
+
+	const auto& Lights = MainScene.GetPointLights();
+	const size_t LightCount = min(Lights.size(), static_cast<size_t>(MaxPointLights));
+	PointLgtData.NumLights = LightCount;
 	
-	PointLgtData.NumLights = 2;
+	for (int i = 0; i < LightCount; i++)
+	{
+		const PointLight& Source = Lights[i];
+		PointLightGPU& Destination = PointLgtData.Lights[i];
 
-	PointLgtData.Lights[0] = {
-		{-2.0f, 3.0f, 0.0f},
-		8.0f,
-		{1.0f, 0.1f, 0.1f},
-		8.0f
-	};
-
-	PointLgtData.Lights[1] = {
-		{2.0f, 3.0f, 0.0f},
-		8.0f,
-		{0.1f, 0.2f, 1.0f},
-		8.0f
-	};
+		Destination.Position = Source.Position;
+		Destination.Range = Source.Range;
+		Destination.Color = Source.Color;
+		Destination.Intensity = Source.Intensity;
+	}
 
 	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
 

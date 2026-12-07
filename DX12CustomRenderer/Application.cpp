@@ -63,6 +63,21 @@ bool Application::Initialize(HINSTANCE Instance, int ShowCommand)
 	MainScene.AddRenderObject(Object3);
 	MainScene.AddRenderObject(Object4);
 
+	PointLight RedLight{};
+	RedLight.Position = { -2.0f, 3.0f, 0.0f };
+	RedLight.Color = { 1.0f, 0.1f, 0.1f };
+	RedLight.Range = 8.0f;
+	RedLight.Intensity = 8.0f;
+
+	PointLight BlueLight{};
+	BlueLight.Position = { 2.0f, 3.0f, 0.0f };
+	BlueLight.Color = { 0.1f, 0.2f, 1.0f };
+	BlueLight.Range = 8.0f;
+	BlueLight.Intensity = 8.0f;
+
+	MainScene.AddPointLight(RedLight);
+	MainScene.AddPointLight(BlueLight);
+
 	bRunning = true;
 	return true;
 }
