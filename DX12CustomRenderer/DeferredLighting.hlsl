@@ -4,6 +4,7 @@ Texture2D GBufferC : register(t2);
 Texture2D SceneDepth : register(t3);
 Texture2D ShadowMapTexture : register(t4);
 Texture2D ReflectionHistoryTexture : register(t5);
+TextureCube<float> PointLightShadowTexture : register(t6);
 
 SamplerState PointSampler : register(s0);
 SamplerState ShadowMapSampler : register(s1);
@@ -201,6 +202,28 @@ float3 EvaluatePointLight(PointLight Light, float3 WorldPosition, float3 N, floa
     return DirectLighting;
 }
 
+float CalculatePointShadowFactor(float3 WorldPosition, PointLight Light)
+{
+    const float NearZ = 0.1f;
+    const float FarZ = Light.Range;
+    if(FarZ <= NearZ)
+        return 1.0f;
+    
+    float3 LightToPixel = WorldPosition - Light.Position;
+    float Distance = length(LightToPixel);
+
+    if (Distance >= FarZ || Distance <= NearZ)
+        return 1.0f;
+    
+    float CurrentViewDepth = max(abs(LightToPixel.r), max(abs(LightToPixel.g), abs(LightToPixel.b)));
+    float StoredDepth = PointLightShadowTexture.SampleLevel(ShadowMapSampler, LightToPixel, 0).r;
+    
+    float StoredViewDepth = (NearZ * FarZ) / max(FarZ - StoredDepth * (FarZ - NearZ), 0.00001f);
+    const float Bias = 0.03f;
+    
+    return CurrentViewDepth - Bias > StoredViewDepth ? 0.0f : 1.0f;
+}
+
 VSOutput VSMain(uint VertexID : SV_VertexID)
 {
     VSOutput Output;
@@ -296,7 +319,17 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     for (int i = 0; i < min(PointLightCount, 8); i++)
     {
         //PointLight마다 PBR 계산
-        DirectLighting += EvaluatePointLight(PointLights[i], WorldPosition, N, V, Albedo, Roughness, Metallic, F0);
+        float3 PointContribution = EvaluatePointLight(PointLights[i], WorldPosition, N, V, Albedo, Roughness, Metallic, F0);
+    
+        float PointShadowFactor = 1.0f;
+
+        //우선 Raster 모드에서만 적용
+        if (i == 0 && UseRaytracedShadow == 0 && PointLights[i].Range > 0.1f)
+        {
+            PointShadowFactor = CalculatePointShadowFactor(WorldPosition,PointLights[i]);
+        }
+
+        DirectLighting += PointContribution * PointShadowFactor;
     }
     
     float3 Ambient = Albedo * AmbientIntensity;

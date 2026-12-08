@@ -530,6 +530,7 @@ void Renderer::RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList
 	auto ReflectionHandle = ReflectionInputSRV ? ReflectionInputSRV->GPU : RaytracedReflectionSRV.GPU;
 	CommandList->SetGraphicsRootDescriptorTable(6, ReflectionHandle); //t5
 	CommandList->SetGraphicsRootConstantBufferView(7, Frame.PointLgtConstantBuffer->GetGPUVirtualAddress()); //b4
+	CommandList->SetGraphicsRootDescriptorTable(8, PointLightShadowSRV.GPU); //t6	
 
 	CommandList->DrawInstanced(3, 1, 0, 0);
 }
@@ -848,7 +849,8 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 
 	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
 
-	if (!PointLights.empty() && PointLights[0].Range > 0.1f)
+	bool bUsePointLight = !PointLights.empty() && PointLights[0].Range > 0.1f;
+	if (bUsePointLight)
 	{
 		UpdatePointShadowFaceConstants(CurrentFrame, PointLights[0]);
 	}
@@ -945,6 +947,21 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 				CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 2);
 			}
 		);
+		if (bUsePointLight)
+		{
+			Graph.AddPass("PointLightShadowPass",
+				{
+					{ PointLightShadowDepthTexture.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, RenderGraphAccess::Write}
+				},
+				[&](ID3D12GraphicsCommandList* CommandList)
+				{
+					//CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2);
+					Renderer::RenderPointShadowPass(CommandList, DrawCommands, CurrentFrame);
+					//CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, EndIndex + 2);
+					//CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 2);
+				}
+			);
+		}
 		Graph.AddPass("DeferredLightingPass",
 			{
 				{ GBufferA.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
@@ -952,6 +969,7 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 				{ GBufferC.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
 				{ DepthBuffer.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
 				{ ShadowDepthTexture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
+				{ PointLightShadowDepthTexture.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, RenderGraphAccess::Read},
 				{ SceneColor.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, RenderGraphAccess::Write}
 			},
 			[&](ID3D12GraphicsCommandList* CommandList)
@@ -1790,7 +1808,14 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	ReflectionRange.BaseShaderRegister = 5; //t5
 	ReflectionRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER RootParams[8]{};
+	D3D12_DESCRIPTOR_RANGE PointShadowRange{};
+	ReflectionRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	ReflectionRange.RegisterSpace = 0;
+	ReflectionRange.NumDescriptors = 1;
+	ReflectionRange.BaseShaderRegister = 6; //t6
+	ReflectionRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParams[9]{};
 	RootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	RootParams[0].DescriptorTable.NumDescriptorRanges = 1;
 	RootParams[0].DescriptorTable.pDescriptorRanges = &SRVRange;
@@ -1831,6 +1856,11 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	RootParams[7].Descriptor.RegisterSpace = 0;
 	RootParams[7].Descriptor.ShaderRegister = 4; //b4
 	RootParams[7].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	RootParams[8].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParams[8].DescriptorTable.NumDescriptorRanges = 1;
+	RootParams[8].DescriptorTable.pDescriptorRanges = &PointShadowRange; //t6
+	RootParams[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
 	D3D12_STATIC_SAMPLER_DESC GBufferSamplerDesc{};
 	//GBuffer Sampler
