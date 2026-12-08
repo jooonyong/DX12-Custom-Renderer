@@ -215,13 +215,35 @@ float CalculatePointShadowFactor(float3 WorldPosition, PointLight Light)
     if (Distance >= FarZ || Distance <= NearZ)
         return 1.0f;
     
+    float3 Direction = LightToPixel / Distance;
+    
     float CurrentViewDepth = max(abs(LightToPixel.r), max(abs(LightToPixel.g), abs(LightToPixel.b)));
-    float StoredDepth = PointLightShadowTexture.SampleLevel(ShadowMapSampler, LightToPixel, 0).r;
     
-    float StoredViewDepth = (NearZ * FarZ) / max(FarZ - StoredDepth * (FarZ - NearZ), 0.00001f);
+    float3 Up = abs(Direction.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+    float3 Tangent = normalize(cross(Up, Direction));
+    float3 Bitangent = normalize(cross(Direction, Tangent));
+   
+    const float ShadowMapSize = 1024.0f;
+    const float SampleRadius = 2.0f / ShadowMapSize;
     const float Bias = 0.03f;
+    float LitCount = 0.0f;
     
-    return CurrentViewDepth - Bias > StoredViewDepth ? 0.0f : 1.0f;
+    for (int y = -1; y <= 1;y++)
+    {
+        for (int x = -1; x <= 1;x++)
+        {
+            float3 SampleDirection = Direction + (Tangent * (x * SampleRadius) + Bitangent * (y * SampleRadius));
+            float StoredDepth = PointLightShadowTexture.SampleLevel(ShadowMapSampler, SampleDirection, 0).r;
+            float StoredViewDepth = (NearZ * FarZ) / max(FarZ - StoredDepth * (FarZ - NearZ), 0.00001f);
+            
+            float MajorAxis = max(abs(SampleDirection.x), max(abs(SampleDirection.y), abs(SampleDirection.z)));
+            float StoredDistance = StoredViewDepth / MajorAxis;
+            
+            LitCount += (Distance - Bias <= StoredDistance) ? 1.0f : 0.0f;
+        }
+    }
+
+    return LitCount / 9.0f;
 }
 
 VSOutput VSMain(uint VertexID : SV_VertexID)
