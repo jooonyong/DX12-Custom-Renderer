@@ -217,8 +217,6 @@ float CalculatePointShadowFactor(float3 WorldPosition, PointLight Light)
     
     float3 Direction = LightToPixel / Distance;
     
-    float CurrentViewDepth = max(abs(LightToPixel.r), max(abs(LightToPixel.g), abs(LightToPixel.b)));
-    
     float3 Up = abs(Direction.y) < 0.99f ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
     float3 Tangent = normalize(cross(Up, Direction));
     float3 Bitangent = normalize(cross(Direction, Tangent));
@@ -232,7 +230,7 @@ float CalculatePointShadowFactor(float3 WorldPosition, PointLight Light)
     {
         for (int x = -1; x <= 1;x++)
         {
-            float3 SampleDirection = Direction + (Tangent * (x * SampleRadius) + Bitangent * (y * SampleRadius));
+            float3 SampleDirection = normalize(Direction + (Tangent * (x * SampleRadius) + Bitangent * (y * SampleRadius)));
             float StoredDepth = PointLightShadowTexture.SampleLevel(ShadowMapSampler, SampleDirection, 0).r;
             float StoredViewDepth = (NearZ * FarZ) / max(FarZ - StoredDepth * (FarZ - NearZ), 0.00001f);
             

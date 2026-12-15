@@ -16,127 +16,139 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 	if (Result == cgltf_result_success)
 	{
 		Result = cgltf_load_buffers(&Options, Data, FilePath.c_str());
-		if (Data->meshes_count > 0 && Data->meshes->primitives_count > 0)
+		if (Result != cgltf_result_success)
 		{
-			auto* Primitive = Data->meshes[0].primitives;
-			OutModel.SubMeshes.resize(Data->meshes_count);
-
-			if (Primitive->type == cgltf_primitive_type_triangles)
+			cgltf_free(Data);
+			return false;
+		}
+		if (Data->meshes_count > 0 && Data->meshes[0].primitives_count > 0)
+		{
+			const cgltf_mesh& GLTFMesh = Data->meshes[0];
+			OutModel.Mesh = {};
+			OutModel.SubMeshes.clear();
+			OutModel.SubMeshes.reserve(GLTFMesh.primitives_count);
+			OutModel.Mesh.Indices.clear();
+			OutModel.Mesh.bHasTangent = true;
+			for (cgltf_size PrimitiveIndex = 0; PrimitiveIndex < GLTFMesh.primitives_count; PrimitiveIndex++)
 			{
-				const cgltf_accessor* PositionAccessor = nullptr;
-				const cgltf_accessor* NormalAccessor = nullptr;
-				const cgltf_accessor* UVAccessor = nullptr;
-				const cgltf_accessor* TangentAccessor = nullptr;
+				const cgltf_primitive Primitive = GLTFMesh.primitives[PrimitiveIndex];
 
-				for (auto j = 0; j < Primitive->attributes_count; j++)
+				if (Primitive.type == cgltf_primitive_type_triangles)
 				{
-					cgltf_attribute Attribute = Primitive->attributes[j];
-					switch (Attribute.type)
+					const cgltf_accessor* PositionAccessor = nullptr;
+					const cgltf_accessor* NormalAccessor = nullptr;
+					const cgltf_accessor* UVAccessor = nullptr;
+					const cgltf_accessor* TangentAccessor = nullptr;
+
+					for (auto j = 0; j < Primitive.attributes_count; j++)
 					{
-					case cgltf_attribute_type_position:
-						PositionAccessor = Attribute.data;
-						break;
-
-					case cgltf_attribute_type_normal:
-						NormalAccessor = Attribute.data;
-						break;
-
-					case cgltf_attribute_type_tangent:
-						TangentAccessor = Attribute.data;
-						break;
-
-					case cgltf_attribute_type_texcoord:
-						if (Attribute.index == 0)
+						cgltf_attribute Attribute = Primitive.attributes[j];
+						switch (Attribute.type)
 						{
-							UVAccessor = Attribute.data;
+						case cgltf_attribute_type_position:
+							PositionAccessor = Attribute.data;
+							break;
+
+						case cgltf_attribute_type_normal:
+							NormalAccessor = Attribute.data;
+							break;
+
+						case cgltf_attribute_type_tangent:
+							TangentAccessor = Attribute.data;
+							break;
+
+						case cgltf_attribute_type_texcoord:
+							if (Attribute.index == 0)
+							{
+								UVAccessor = Attribute.data;
+							}
+							break;
 						}
-						break;
 					}
-				}
-				if (!PositionAccessor || !NormalAccessor)
-				{
-					cgltf_free(Data);
-					return false;
-				}
-				const cgltf_size VertexCount = PositionAccessor->count;
-				OutModel.Mesh.Vertices.resize(VertexCount);
-
-				for (auto j = 0; j < VertexCount; j++)
-				{
-					float Position[3]{};
-					float Normal[3]{};
-					float UV[2]{};
-					float Tangent[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
-
-					if (!cgltf_accessor_read_float(PositionAccessor, j, Position, 3))
+					if (!PositionAccessor || !NormalAccessor)
 					{
 						cgltf_free(Data);
 						return false;
 					}
-					if (!cgltf_accessor_read_float(NormalAccessor, j, Normal, 3))
+
+					MeshData LocalMesh{};
+					const cgltf_size VertexCount = PositionAccessor->count;
+					LocalMesh.Vertices.resize(VertexCount);
+
+					for (auto j = 0; j < VertexCount; j++)
 					{
-						cgltf_free(Data);
-						return false;
-					}
-					if (UVAccessor)
-					{
-						if (!cgltf_accessor_read_float(UVAccessor, j, UV, 2))
+						float Position[3]{};
+						float Normal[3]{};
+						float UV[2]{};
+						float Tangent[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
+
+						if (!cgltf_accessor_read_float(PositionAccessor, j, Position, 3))
 						{
 							cgltf_free(Data);
 							return false;
 						}
-					}
-					if (TangentAccessor)
-					{
-						OutModel.Mesh.bHasTangent = true;
-						if (!cgltf_accessor_read_float(TangentAccessor, j, Tangent, 4))
+						if (!cgltf_accessor_read_float(NormalAccessor, j, Normal, 3))
 						{
 							cgltf_free(Data);
 							return false;
 						}
+						if (UVAccessor)
+						{
+							if (!cgltf_accessor_read_float(UVAccessor, j, UV, 2))
+							{
+								cgltf_free(Data);
+								return false;
+							}
+						}
+						if (TangentAccessor)
+						{
+							LocalMesh.bHasTangent = true;
+							if (!cgltf_accessor_read_float(TangentAccessor, j, Tangent, 4))
+							{
+								cgltf_free(Data);
+								return false;
+							}
+						}
+
+						Vertex VertexData;
+						VertexData.Position = { Position[0], Position[1], Position[2] };
+						VertexData.Normal = { Normal[0],Normal[1],Normal[2] };
+						VertexData.UV = { UV[0], UV[1] };
+						VertexData.Color = { 1.0f, 1.0f, 1.0f, 1.0f };
+						VertexData.Tangent = { Tangent[0], Tangent[1], Tangent[2], Tangent[3] };
+						LocalMesh.Vertices[j] = VertexData;
 					}
-					Vertex VertexData;
-					VertexData.Position = { Position[0], Position[1], Position[2] };
-					VertexData.Normal = { Normal[0],Normal[1],Normal[2] };
-					VertexData.UV = { UV[0], UV[1] };
-					VertexData.Color = { 1.0f, 1.0f, 1.0f, 1.0f };
-					VertexData.Tangent = { Tangent[0], Tangent[1], Tangent[2], Tangent[3] };
-					OutModel.Mesh.Vertices[j] = VertexData;
-				}
+					uint32_t BaseVertex = static_cast<uint32_t>(OutModel.Mesh.Vertices.size());
 
-				const cgltf_mesh& GLTFMesh = Data->meshes[0];
-
-				OutModel.Mesh.Indices.clear();
-				OutModel.SubMeshes.clear();
-				OutModel.SubMeshes.reserve(GLTFMesh.primitives_count);
-
-				for (cgltf_size PrimitiveIndex = 0; PrimitiveIndex < GLTFMesh.primitives_count; PrimitiveIndex++)
-				{
-					const cgltf_primitive& Primitive = GLTFMesh.primitives[PrimitiveIndex];
-					
 					SubMeshData SubMesh{};
-					SubMesh.IndexStart = static_cast<uint32_t>(OutModel.Mesh.Indices.size());
+					SubMesh.IndexStart = static_cast<uint32_t>(BaseVertex + LocalMesh.Indices.size());
 					if (Primitive.indices)
 					{
 						const cgltf_accessor* IndexAccessor = Primitive.indices;
-
+						LocalMesh.Indices.reserve(IndexAccessor->count);
 						for (cgltf_size i = 0; i < IndexAccessor->count; i++)
 						{
 							cgltf_size Index = cgltf_accessor_read_index(IndexAccessor, i);
-							OutModel.Mesh.Indices.push_back(static_cast<uint32_t>(Index));
+							LocalMesh.Indices.push_back(static_cast<uint32_t>(Index));
 						}
 					}
 					else
 					{
-						for (cgltf_size i = 0;i < VertexCount; i++)
+						for (cgltf_size i = 0; i < VertexCount; i++)
 						{
-							OutModel.Mesh.Indices.push_back(static_cast<uint32_t>(i));
+							LocalMesh.Indices.push_back(static_cast<uint32_t>(i));
 						}
 					}
 
-					const uint32_t IndexEnd = static_cast<uint32_t>(OutModel.Mesh.Indices.size());
-					SubMesh.IndexCount = IndexEnd - SubMesh.IndexStart;
-					
+					SubMesh.IndexCount = static_cast<uint32_t>(LocalMesh.Indices.size());
+
+					OutModel.Mesh.Vertices.insert(OutModel.Mesh.Vertices.end(), LocalMesh.Vertices.begin(), LocalMesh.Vertices.end());
+
+					for (uint32_t Index : LocalMesh.Indices)
+					{
+						OutModel.Mesh.Indices.push_back(BaseVertex + Index);
+					}
+
 					if (Primitive.material)
 					{
 						ptrdiff_t MaterialIndex = Primitive.material - Data->materials;
@@ -146,22 +158,24 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 						}
 					}
 					OutModel.SubMeshes.push_back(SubMesh);
-				}
-				if (!TangentAccessor)
-				{
-					if (!UVAccessor)
+					if (!TangentAccessor)
 					{
-						OutModel.Mesh.bHasTangent = false;
-					}
-					else
-					{
-						if (!GenerateTangent(OutModel.Mesh))
+						if (!UVAccessor)
 						{
-							cgltf_free(Data);
-							return false;
+							LocalMesh.bHasTangent = false;
 						}
-						OutModel.Mesh.bHasTangent = true;
-					}
+						else
+						{
+							if (!GenerateTangent(OutModel.Mesh))
+							{
+								cgltf_free(Data);
+								return false;
+							}
+							LocalMesh.bHasTangent = true;
+						}
+
+						OutModel.Mesh.bHasTangent &= LocalMesh.bHasTangent;
+					}					
 				}
 			}
 
@@ -221,10 +235,10 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 					}
 					OutModel.Materials[i].NormalMapImage = std::move(NormalData);
 				}
-
 			}
 		}
 	}
+
 	cgltf_free(Data);
 	return true;
 }

@@ -62,6 +62,7 @@ int main()
 		WSACleanup();
 		return 0;
 	}
+	std::cout << "Client Connected" << std::endl;
 
 	std::cin.get();
 	closesocket(ClientSocket);
