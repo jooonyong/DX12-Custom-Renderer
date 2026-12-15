@@ -121,7 +121,7 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 					uint32_t BaseVertex = static_cast<uint32_t>(OutModel.Mesh.Vertices.size());
 
 					SubMeshData SubMesh{};
-					SubMesh.IndexStart = static_cast<uint32_t>(BaseVertex + LocalMesh.Indices.size());
+					SubMesh.IndexStart = static_cast<uint32_t>(OutModel.Mesh.Indices.size());
 					if (Primitive.indices)
 					{
 						const cgltf_accessor* IndexAccessor = Primitive.indices;
@@ -142,8 +142,6 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 
 					SubMesh.IndexCount = static_cast<uint32_t>(LocalMesh.Indices.size());
 
-					OutModel.Mesh.Vertices.insert(OutModel.Mesh.Vertices.end(), LocalMesh.Vertices.begin(), LocalMesh.Vertices.end());
-
 					for (uint32_t Index : LocalMesh.Indices)
 					{
 						OutModel.Mesh.Indices.push_back(BaseVertex + Index);
@@ -158,24 +156,19 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 						}
 					}
 					OutModel.SubMeshes.push_back(SubMesh);
-					if (!TangentAccessor)
+					if (!TangentAccessor && UVAccessor)
 					{
-						if (!UVAccessor)
+						if (!GenerateTangent(LocalMesh))
 						{
-							LocalMesh.bHasTangent = false;
-						}
-						else
-						{
-							if (!GenerateTangent(OutModel.Mesh))
-							{
-								cgltf_free(Data);
-								return false;
-							}
-							LocalMesh.bHasTangent = true;
+							cgltf_free(Data);
+							return false;
 						}
 
-						OutModel.Mesh.bHasTangent &= LocalMesh.bHasTangent;
-					}					
+						LocalMesh.bHasTangent = true;
+					}
+
+					OutModel.Mesh.bHasTangent &= LocalMesh.bHasTangent;
+					OutModel.Mesh.Vertices.insert(OutModel.Mesh.Vertices.end(),	LocalMesh.Vertices.begin(),	LocalMesh.Vertices.end());
 				}
 			}
 

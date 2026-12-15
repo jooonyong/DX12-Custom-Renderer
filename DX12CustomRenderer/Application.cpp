@@ -18,65 +18,90 @@ bool Application::Initialize(HINSTANCE Instance, int ShowCommand)
 	{
 		return false;
 	}
-
-	auto Model = Renderer.CreateRenderModel("Assets/AK/ak12.gltf");
-	if (!Model)
+	constexpr bool bUseSponza = true;
+	if (bUseSponza)
 	{
-		return false;
+		auto Model = Renderer.CreateRenderModel("Assets/Sponza/Sponza.gltf");
+		if (!Model)
+		{
+			return false;
+		}
+
+		RenderObject SponzaObject{};
+		SponzaObject.Model = Model;
+
+		DirectX::XMStoreFloat4x4(&SponzaObject.World, DirectX::XMMatrixScaling(0.008f, 0.008f, 0.008f));
+
+		MainScene.AddRenderObject(SponzaObject);
+
+		MainCamera.MoveForward(7.0f);
+		MainCamera.MoveRight(-8.0f);
+		MainCamera.MoveUp(-1.4f);
+
+		MainCamera.AddRotation(DirectX::XM_PIDIV2,0.0f);
 	}
+	else
+	{
+		auto Model = Renderer.CreateRenderModel("Assets/AK/ak12.gltf");
+		if (!Model)
+		{
+			return false;
+		}
 
-	ModelData CubeData{};
-	CubeData.Mesh = GeometryGenerator::CreateCube();
+		ModelData CubeData{};
+		CubeData.Mesh = GeometryGenerator::CreateCube();
+
+		SubMeshData CubeSubmesh{};
+		CubeSubmesh.IndexStart = 0;
+		CubeSubmesh.IndexCount = static_cast<uint32_t>(CubeData.Mesh.Indices.size());
+		CubeSubmesh.MaterialIndex = 0;
+		CubeData.SubMeshes.push_back(CubeSubmesh);
+
+		MaterialData CubeMaterial{};
+		CubeMaterial.BaseColor = { 0.5f, 0.5f, 0.5f, 1.0f };
+		CubeMaterial.Roughness = 0.1f;
+		CubeMaterial.Metallic = 0.0f;
+		CubeData.Materials.push_back(CubeMaterial);
+
+		auto CubeModel = Renderer.CreateRenderModel(CubeData);
+
+		RenderObject Object1;
+		Object1.Model = Model;
+		DirectX::XMStoreFloat4x4(&Object1.World, DirectX::XMMatrixScaling(0.1f, 0.1f, 0.1f) * DirectX::XMMatrixTranslation(-5.0f, 3.0f, -2.0f));
+
+		RenderObject Object2;
+		Object2.Model = Model;
+		DirectX::XMStoreFloat4x4(&Object2.World, DirectX::XMMatrixScaling(0.1f, 0.1f, 0.1f) * DirectX::XMMatrixTranslation(-2.0f, 3.0f, 5.0f));
+
+		RenderObject Object3;
+		Object3.Model = CubeModel;
+		DirectX::XMStoreFloat4x4(&Object3.World, DirectX::XMMatrixScaling(32.0f, 0.1f, 32.0f) * DirectX::XMMatrixTranslation(0.0f, -0.05f, 0.0f));
+
+		RenderObject Object4;
+		Object4.Model = CubeModel;
+		DirectX::XMStoreFloat4x4(&Object4.World, DirectX::XMMatrixScaling(2.0f, 2.0f, 2.0f) * DirectX::XMMatrixTranslation(0.0f, 1.0, 0.0f));
+
+		MainScene.AddRenderObject(Object1);
+		MainScene.AddRenderObject(Object2);
+		MainScene.AddRenderObject(Object3);
+		MainScene.AddRenderObject(Object4);
+
+		PointLight RedLight{};
+		RedLight.Position = { -2.0f, 3.0f, 0.0f };
+		RedLight.Color = { 1.0f, 0.1f, 0.1f };
+		RedLight.Range = 8.0f;
+		RedLight.Intensity = 8.0f;
+
+		PointLight BlueLight{};
+		BlueLight.Position = { 2.0f, 3.0f, 0.0f };
+		BlueLight.Color = { 0.1f, 0.2f, 1.0f };
+		BlueLight.Range = 8.0f;
+		BlueLight.Intensity = 8.0f;
+
+		MainScene.AddPointLight(RedLight);
+		MainScene.AddPointLight(BlueLight);
+	}
 	
-	SubMeshData CubeSubmesh{};
-	CubeSubmesh.IndexStart = 0;
-	CubeSubmesh.IndexCount = static_cast<uint32_t>(CubeData.Mesh.Indices.size());
-	CubeSubmesh.MaterialIndex = 0;
-	CubeData.SubMeshes.push_back(CubeSubmesh);
-
-	MaterialData CubeMaterial{};
-	CubeMaterial.BaseColor = { 0.5f, 0.5f, 0.5f, 1.0f };
-	CubeMaterial.Roughness = 0.1f;
-	CubeMaterial.Metallic = 0.0f;
-	CubeData.Materials.push_back(CubeMaterial);
-
-	auto CubeModel = Renderer.CreateRenderModel(CubeData);
-
-	RenderObject Object1;
-	Object1.Model = Model;
-	DirectX::XMStoreFloat4x4(&Object1.World, DirectX::XMMatrixScaling(0.1f, 0.1f, 0.1f) * DirectX::XMMatrixTranslation(-5.0f, 3.0f, -2.0f));
-
-	RenderObject Object2;
-	Object2.Model = Model;
-	DirectX::XMStoreFloat4x4(&Object2.World, DirectX::XMMatrixScaling(0.1f, 0.1f, 0.1f) * DirectX::XMMatrixTranslation(-2.0f, 3.0f, 5.0f));
-	
-	RenderObject Object3;
-	Object3.Model = CubeModel;
-	DirectX::XMStoreFloat4x4(&Object3.World, DirectX::XMMatrixScaling(32.0f, 0.1f, 32.0f) * DirectX::XMMatrixTranslation(0.0f, -0.05f, 0.0f));
-
-	RenderObject Object4;
-	Object4.Model = CubeModel;
-	DirectX::XMStoreFloat4x4(&Object4.World, DirectX::XMMatrixScaling(2.0f, 2.0f, 2.0f) * DirectX::XMMatrixTranslation(0.0f, 1.0, 0.0f));
-
-	MainScene.AddRenderObject(Object1);
-	MainScene.AddRenderObject(Object2);
-	MainScene.AddRenderObject(Object3);
-	MainScene.AddRenderObject(Object4);
-
-	PointLight RedLight{};
-	RedLight.Position = { -2.0f, 3.0f, 0.0f };
-	RedLight.Color = { 1.0f, 0.1f, 0.1f };
-	RedLight.Range = 8.0f;
-	RedLight.Intensity = 8.0f;
-
-	PointLight BlueLight{};
-	BlueLight.Position = { 2.0f, 3.0f, 0.0f };
-	BlueLight.Color = { 0.1f, 0.2f, 1.0f };
-	BlueLight.Range = 8.0f;
-	BlueLight.Intensity = 8.0f;
-
-	MainScene.AddPointLight(RedLight);
-	MainScene.AddPointLight(BlueLight);
 
 	bRunning = true;
 	return true;
