@@ -3300,7 +3300,7 @@ std::shared_ptr<RenderModel> Renderer::CreateRenderModel(const ModelData& Data)
 				return nullptr;
 			}
 		}
-		auto ModelMaterial = std::make_shared<Material>(ModelTexture, MRTexture, NormalTexture, MaterialData.BaseColor, MaterialData.Roughness, MaterialData.Metallic, MaterialData.AlphaMode, MaterialData.AlphaCutoff);
+		auto ModelMaterial = std::make_shared<Material>(ModelTexture, MRTexture, NormalTexture, MaterialData.BaseColor, MaterialData.Roughness, MaterialData.Metallic, static_cast<uint32_t>(MaterialData.AlphaMode), MaterialData.AlphaCutoff);
 		if (!ModelMaterial)
 		{
 			return nullptr;
