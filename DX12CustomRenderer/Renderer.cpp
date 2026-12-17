@@ -469,6 +469,10 @@ void Renderer::RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std
 
 	CommandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
+	ID3D12DescriptorHeap* DescriptorHeaps[] = { SRVDescriptorAllocator.GetHeap() };
+
+	CommandList->SetDescriptorHeaps(_countof(DescriptorHeaps),DescriptorHeaps);
+
 	constexpr UINT ObjectStride = (sizeof(ObjectConstant) + 255) & ~255;
 
 	const D3D12_GPU_VIRTUAL_ADDRESS ObjectBufferAddress = Frame.ObjectConstantBuffer->GetGPUVirtualAddress();
