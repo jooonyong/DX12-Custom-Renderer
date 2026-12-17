@@ -29,7 +29,8 @@ cbuffer MaterialBuffer : register(b2)
     float4 BaseColor;
     float Roughness;
     float Metallic;
-    float2 MaterialPadding;
+    uint AlphaMode;
+    float AlphaCutoff;
 }
 
 struct VSInput
@@ -86,9 +87,15 @@ GBufferOutput PSMain(VSOutput Input)
 
     float4 TextureColor = AlbedoTexture.Sample(LinearSampler, Input.UV);
     float3 Albedo = TextureColor.rgb * BaseColor.rgb;
+    float Alpha = TextureColor.a * BaseColor.a;
     
+    //mask
+    if(AlphaMode == 1)
+    {
+        clip(Alpha - AlphaCutoff);
+    }
     //BaseColor
-    Output.GBufferA = float4(Albedo, TextureColor.a * BaseColor.a);
+    Output.GBufferA = float4(Albedo, Alpha);
     
     //Normal
     float3 N = normalize(Input.WorldNormal);  //Normal

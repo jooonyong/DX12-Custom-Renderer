@@ -17,14 +17,15 @@ struct MaterialConstants
 	float Roughness = 0.15f;
 	float Metallic = 0.0f;
 
-	//HLSL Constant Buffer의 packing을 맞추기 위해서
-	DirectX::XMFLOAT2 Padding = { 0.0f, 0.0f };
+	uint32_t AlphaMode = 0;
+	float AlphaCutoff = 0.5f;
 };
 
 class Material
 {
 public:
-	Material(std::shared_ptr<Texture> AlbedoTexture, std::shared_ptr<Texture> MRTexture, std::shared_ptr<Texture> NormalTexture, const DirectX::XMFLOAT4& BaseColor, float Roughness, float Metallic);
+	Material(std::shared_ptr<Texture> AlbedoTexture, std::shared_ptr<Texture> MRTexture, std::shared_ptr<Texture> NormalTexture, const DirectX::XMFLOAT4& BaseColor, float Roughness, float Metallic,
+		uint32_t AlphaMode, float AlphaCutoff);
 	~Material();
 
 	bool InitializeGPU(ID3D12Device* Device, UINT FrameCount);

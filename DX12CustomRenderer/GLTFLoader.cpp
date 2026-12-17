@@ -176,6 +176,21 @@ bool GLTFLoader::Load(const std::string& FilePath, ModelData& OutModel)
 			for (auto i = 0; i < Data->materials_count; i++)
 			{
 				const cgltf_material* GLTFMaterial = &Data->materials[i];
+				switch (GLTFMaterial->alpha_mode)
+				{
+				case cgltf_alpha_mode_opaque:
+					OutModel.Materials[i].AlphaMode = EAlphaMode::Opaque;
+					break;
+				case cgltf_alpha_mode_mask:
+					OutModel.Materials[i].AlphaMode = EAlphaMode::Mask;
+					break;
+				case cgltf_alpha_mode_blend:
+					OutModel.Materials[i].AlphaMode = EAlphaMode::Blend;
+					break;
+				}
+
+				OutModel.Materials[i].AlphaCutoff = GLTFMaterial->alpha_cutoff;
+
 				if (GLTFMaterial->has_pbr_metallic_roughness)
 				{
 					const auto& PBR = GLTFMaterial->pbr_metallic_roughness;

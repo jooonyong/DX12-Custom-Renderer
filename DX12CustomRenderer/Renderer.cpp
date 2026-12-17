@@ -280,7 +280,7 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 	}
 
 	DirectX::XMFLOAT4 BaseColor = { 1.0f,1.0f,1.0f,1.0f };
-	DefaultMaterial = std::make_shared<Material>(DefaultWhiteTexture, DefaultWhiteTexture, DefaultNormalTexture, BaseColor, 0.3f, 0.0f);
+	DefaultMaterial = std::make_shared<Material>(DefaultWhiteTexture, DefaultWhiteTexture, DefaultNormalTexture, BaseColor, 0.3f, 0.0f, 0, 1.0f);
 	if (DefaultMaterial)
 	{
 		DefaultMaterial->InitializeGPU(Device.GetDevice(), BufferCount);
@@ -3300,7 +3300,7 @@ std::shared_ptr<RenderModel> Renderer::CreateRenderModel(const ModelData& Data)
 				return nullptr;
 			}
 		}
-		auto ModelMaterial = std::make_shared<Material>(ModelTexture, MRTexture, NormalTexture, MaterialData.BaseColor, MaterialData.Roughness, MaterialData.Metallic);
+		auto ModelMaterial = std::make_shared<Material>(ModelTexture, MRTexture, NormalTexture, MaterialData.BaseColor, MaterialData.Roughness, MaterialData.Metallic, MaterialData.AlphaMode, MaterialData.AlphaCutoff);
 		if (!ModelMaterial)
 		{
 			return nullptr;
