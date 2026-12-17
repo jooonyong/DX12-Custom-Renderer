@@ -398,18 +398,22 @@ void Renderer::RenderGBufferPass(ID3D12GraphicsCommandList* CommandList, std::ve
 	GBufferRecordingTime = static_cast<double>(PassEnd.QuadPart - PassStart.QuadPart) * 1000.0 / static_cast<double>(RecordingTimerFrequency.QuadPart);
 }
 
-void Renderer::RenderShadowPass(ID3D12GraphicsCommandList* CommandList,std::vector<DrawCommand>& DrawCommands, FrameResource& Frame)
+void Renderer::RenderShadowPass(ID3D12GraphicsCommandList* CommandList,std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex)
 {
 	LARGE_INTEGER PassStart{};
 	LARGE_INTEGER PassEnd{};
 
 	QueryPerformanceCounter(&PassStart);
+	
+	ID3D12DescriptorHeap* DescriptorHeaps[] = {SRVDescriptorAllocator.GetHeap()};
 
 	CommandList->SetPipelineState(ShadowPipelineState.Get());
 	CommandList->SetGraphicsRootSignature(ShadowRootSignature.Get());
 
 	CommandList->RSSetViewports(1, &ShadowViewport);
 	CommandList->RSSetScissorRects(1, &ShadowScissorRect);
+
+	CommandList->SetDescriptorHeaps(_countof(DescriptorHeaps), DescriptorHeaps);
 
 	//RenderTarget를 사용하지 않고 DepthBuffer만 사용하기 때문에 RenderTarget은 nullptr로 설정
 	CommandList->OMSetRenderTargets(0, nullptr, FALSE, &ShadowDSV);
@@ -428,6 +432,9 @@ void Renderer::RenderShadowPass(ID3D12GraphicsCommandList* CommandList,std::vect
 
 		uint64_t Stride = Command.ObjectIndex * ((sizeof(ObjectConstant) + 255) & ~255);
 		CommandList->SetGraphicsRootConstantBufferView(0, Frame.ObjectConstantBuffer->GetGPUVirtualAddress() + Stride);
+		CommandList->SetGraphicsRootDescriptorTable(2, Command.Material->GetAlbedoTexture()->GetSRV().GPU);
+		CommandList->SetGraphicsRootConstantBufferView(3, Command.Material->GetConstantBufferGPUAddress(FrameIndex));
+
 		CommandList->DrawIndexedInstanced(Command.IndexCount, 1, Command.IndexStart, 0, 0);
 	}
 
@@ -435,7 +442,7 @@ void Renderer::RenderShadowPass(ID3D12GraphicsCommandList* CommandList,std::vect
 	ShadowRecordingTime = static_cast<double>(PassEnd.QuadPart - PassStart.QuadPart) * 1000.0 / static_cast<double>(RecordingTimerFrequency.QuadPart);
 }
 
-void Renderer::RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame)
+void Renderer::RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex)
 {
 	constexpr UINT ShadowSize = 1024;
 
@@ -490,6 +497,8 @@ void Renderer::RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std
 
 			// Object World Matrix
 			CommandList->SetGraphicsRootConstantBufferView(0, ObjectBufferAddress + Draw.ObjectIndex * ObjectStride);
+			CommandList->SetGraphicsRootDescriptorTable(2, Draw.Material->GetAlbedoTexture()->GetSRV().GPU);
+			CommandList->SetGraphicsRootConstantBufferView(3, Draw.Material->GetConstantBufferGPUAddress(FrameIndex));
 			CommandList->DrawIndexedInstanced(Draw.IndexCount, 1, Draw.IndexStart, 0, 0);
 		}
 	}
@@ -942,7 +951,7 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 			[&](ID3D12GraphicsCommandList* CommandList)
 			{
 				CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2);
-				Renderer::RenderShadowPass(CommandList, DrawCommands, CurrentFrame);
+				Renderer::RenderShadowPass(CommandList, DrawCommands, CurrentFrame, CurrentIndex);
 				CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, EndIndex + 2);
 				CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 2);
 			}
@@ -956,7 +965,7 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 				[&](ID3D12GraphicsCommandList* CommandList)
 				{
 					//CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2);
-					Renderer::RenderPointShadowPass(CommandList, DrawCommands, CurrentFrame);
+					Renderer::RenderPointShadowPass(CommandList, DrawCommands, CurrentFrame, CurrentIndex);
 					//CommandList->EndQuery(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, EndIndex + 2);
 					//CommandList->ResolveQueryData(GPUTimeStampQueryHeap.Get(), D3D12_QUERY_TYPE_TIMESTAMP, StartIndex + 2, 2, CurrentFrame.GPUTimeStampBuffer.Get(), sizeof(uint64_t) * 2);
 				}
@@ -1500,7 +1509,14 @@ bool Renderer::CreateMainRootSignature()
 
 bool Renderer::CreateShadowRootSignature()
 {
-	D3D12_ROOT_PARAMETER RootParameters[2]{};
+	D3D12_DESCRIPTOR_RANGE SRVRange{};
+	SRVRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	SRVRange.RegisterSpace = 0;
+	SRVRange.NumDescriptors = 1;
+	SRVRange.BaseShaderRegister = 0; //t0
+	SRVRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParameters[4]{};
 	//ShadowObject ConstantBuffer
 	RootParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
 	RootParameters[0].Descriptor.ShaderRegister = 0; // b0
@@ -1513,12 +1529,39 @@ bool Renderer::CreateShadowRootSignature()
 	RootParameters[1].Descriptor.RegisterSpace = 0;
 	RootParameters[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
 
+	//AlbedoTexture SRV
+	RootParameters[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParameters[2].DescriptorTable.NumDescriptorRanges = 1;
+	RootParameters[2].DescriptorTable.pDescriptorRanges = &SRVRange;
+	RootParameters[2].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	//Material ConstantBuffer
+	RootParameters[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
+	RootParameters[3].Descriptor.ShaderRegister = 2;
+	RootParameters[3].Descriptor.RegisterSpace = 0;
+	RootParameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	D3D12_STATIC_SAMPLER_DESC SamplerDesc{};
+	SamplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+	SamplerDesc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	SamplerDesc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	SamplerDesc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+	SamplerDesc.MipLODBias = 0.0f;
+	SamplerDesc.MaxAnisotropy = 1;
+	SamplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+	SamplerDesc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
+	SamplerDesc.MinLOD = 0.0f;
+	SamplerDesc.MaxLOD = D3D12_FLOAT32_MAX;
+	SamplerDesc.ShaderRegister = 0; ///s0
+	SamplerDesc.RegisterSpace = 0;
+	SamplerDesc.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
 	D3D12_ROOT_SIGNATURE_DESC RootDesc{};
 	RootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-	RootDesc.NumParameters = 2;
-	RootDesc.NumStaticSamplers = 0;
+	RootDesc.NumParameters = _countof(RootParameters);
+	RootDesc.NumStaticSamplers = 1;
 	RootDesc.pParameters = RootParameters;
-	RootDesc.pStaticSamplers = nullptr;
+	RootDesc.pStaticSamplers = &SamplerDesc;
 
 	ID3DBlob* SerializedRootSignature;
 	ID3DBlob* ErrorBlob;
@@ -1542,8 +1585,12 @@ bool Renderer::CreateShadowRootSignature()
 bool Renderer::CreateShadowPipelineState()
 {
 	D3D12_SHADER_BYTECODE VS;
+	D3D12_SHADER_BYTECODE PS;
 	VS.pShaderBytecode = ShadowVertexShader->GetBufferPointer();
 	VS.BytecodeLength = ShadowVertexShader->GetBufferSize();
+
+	PS.pShaderBytecode = ShadowPixelShader->GetBufferPointer();
+	PS.BytecodeLength = ShadowPixelShader->GetBufferSize();
 
 	D3D12_INPUT_ELEMENT_DESC InputLayout[] = {
 		{
@@ -1554,13 +1601,23 @@ bool Renderer::CreateShadowPipelineState()
 			0,
 			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
 			0
+		},
+		{
+			"TEXCOORD",
+			0,
+			DXGI_FORMAT_R32G32_FLOAT,
+			0,
+			28,
+			D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+			0
 		}
 	};
 
 	D3D12_GRAPHICS_PIPELINE_STATE_DESC PipelineStateDesc{};
 	PipelineStateDesc.pRootSignature = ShadowRootSignature.Get();
 	PipelineStateDesc.VS = VS;
-	PipelineStateDesc.InputLayout.NumElements = 1;
+	PipelineStateDesc.PS = PS;
+	PipelineStateDesc.InputLayout.NumElements = 2;
 	PipelineStateDesc.InputLayout.pInputElementDescs = InputLayout;
 	PipelineStateDesc.NodeMask = 0;
 	PipelineStateDesc.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
@@ -1666,7 +1723,7 @@ bool Renderer::CreateGBufferRootSignature()
 
 	D3D12_ROOT_SIGNATURE_DESC RootDesc;
 	RootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-	RootDesc.NumParameters = 6;
+	RootDesc.NumParameters = _countof(RootParameters);
 	RootDesc.NumStaticSamplers = 1;
 	RootDesc.pParameters = RootParameters;
 	RootDesc.pStaticSamplers = &SamplerDesc;
@@ -2376,6 +2433,12 @@ bool Renderer::CreateShaders()
 	//Shadow Shader
 	ShadowVertexShader = CompileShader(L"ShadowShader.hlsl", L"VSMain", L"vs_6_0");
 	if (!ShadowVertexShader)
+	{
+		return false;
+	}
+
+	ShadowPixelShader = CompileShader(L"ShadowShader.hlsl", L"PSMain", L"ps_6_0");
+	if (!ShadowPixelShader)
 	{
 		return false;
 	}
