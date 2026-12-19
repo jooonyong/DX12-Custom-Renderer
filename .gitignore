@@ -11,3 +11,6 @@ Release/
 *.suo
 *.VC.db
 *.VC.VC.opendb
+
+# Sponza Scene Assets
+DX12CustomRenderer/Assets/Sponza/

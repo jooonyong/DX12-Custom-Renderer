@@ -1,11 +1,13 @@
 #include "Material.h"
 
-Material::Material(std::shared_ptr<Texture> AlbedoTexture, std::shared_ptr<Texture> MRTexture, std::shared_ptr<Texture> NormalTexture, const DirectX::XMFLOAT4& BaseColor, float Roughness, float Metallic)
+Material::Material(std::shared_ptr<Texture> AlbedoTexture, std::shared_ptr<Texture> MRTexture, std::shared_ptr<Texture> NormalTexture, const DirectX::XMFLOAT4& BaseColor, float Roughness, float Metallic, uint32_t AlphaMode, float AlphaCutoff)
 	:AlbedoTexture(std::move(AlbedoTexture)), MetallicRoughnessTexture(std::move(MRTexture)),  NormalTexture(std::move(NormalTexture))
 {
 	Constants.BaseColor = BaseColor;
 	Constants.Roughness = Roughness;
 	Constants.Metallic = Metallic;	
+	Constants.AlphaMode = AlphaMode;
+	Constants.AlphaCutoff = AlphaCutoff;
 }
 
 Material::~Material()

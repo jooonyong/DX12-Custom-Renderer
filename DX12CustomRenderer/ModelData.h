@@ -9,6 +9,13 @@
 
 constexpr uint32_t InvalidMaterialIndex = (std::numeric_limits<uint32_t>::max)();
 
+enum class EAlphaMode : uint32_t
+{
+	Opaque = 0,
+	Mask = 1,
+	Blend = 2
+};
+
 struct SubMeshData
 {
 	uint32_t IndexStart = 0;
@@ -22,10 +29,13 @@ struct MaterialData
 
 	float Roughness = 0.3f;
 	float Metallic = 0.0f;
-	
+
 	std::optional<ImageData> BaseColorImage;
 	std::optional<ImageData> MetallicRoughnessImage;
 	std::optional<ImageData> NormalMapImage;
+
+	EAlphaMode AlphaMode = EAlphaMode::Opaque;
+	float AlphaCutoff = 0.5f;
 };
 
 struct ModelData

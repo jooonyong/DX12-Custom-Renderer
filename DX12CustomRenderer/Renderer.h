@@ -183,8 +183,8 @@ public:
 	bool Initialize(HWND Hwnd, UINT Width, UINT Height);
 
 	void RenderGBufferPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex);
-	void RenderShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame);
-	void RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame);
+	void RenderShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex);
+	void RenderPointShadowPass(ID3D12GraphicsCommandList* CommandList, std::vector<DrawCommand>& DrawCommands, FrameResource& Frame, UINT FrameIndex);
 	void RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, const D3D12DescriptorHandle* ReflectionInputSRV = nullptr);
 	void RenderSSRPass(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame);
 	void RenderToneMapping(ID3D12GraphicsCommandList* CommandList, FrameResource& Frame, D3D12DescriptorHandle& InputSRV);
@@ -292,6 +292,7 @@ private:
 	Microsoft::WRL::ComPtr<IDxcBlob> MainPixelShader;
 
 	Microsoft::WRL::ComPtr<IDxcBlob> ShadowVertexShader;
+	Microsoft::WRL::ComPtr<IDxcBlob> ShadowPixelShader;
 
 	Microsoft::WRL::ComPtr<IDxcBlob> GBufferVertexShader;
 	Microsoft::WRL::ComPtr<IDxcBlob> GBufferPixelShader;

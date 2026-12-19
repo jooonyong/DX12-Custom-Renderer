@@ -178,6 +178,7 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     if(TraceSSR(WorldPosition, Normal, UV))
     {
         ReflectionColor = SceneColorTexture.SampleLevel(PointSampler, UV, 0).rgb;
+        //return float4(ReflectionColor, 1.0f);
     }
     else
     {
@@ -196,7 +197,7 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
 
     float3 ReflectionWeight = saturate(Fresnel * RoughnessWeight);
 
-    float3 FinalColor = lerp(BaseColor,ReflectionColor, ReflectionWeight);
+    float3 FinalColor = lerp(BaseColor, ReflectionColor, ReflectionWeight);
 
     return float4(FinalColor, 1.0f);
 }
