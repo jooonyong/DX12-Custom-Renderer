@@ -85,14 +85,14 @@ bool D3D12ResourceUploader::UploadTexture(const uint8_t* Pixels, UINT Width, UIN
 	D3D12_RESOURCE_DESC TextureDesc{};
 	TextureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 	TextureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	TextureDesc.MipLevels = 1;
+	TextureDesc.MipLevels = CalculateMipLevel(Width, Height);
 	TextureDesc.Alignment = 0;
 	TextureDesc.Width = Width;
 	TextureDesc.Height = Height;
 	TextureDesc.DepthOrArraySize = 1;
 	TextureDesc.SampleDesc.Count = 1;
 	TextureDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-	TextureDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+	TextureDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
 	D3D12_HEAP_PROPERTIES DefaultHeapProperties{};
 	DefaultHeapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -184,4 +184,18 @@ bool D3D12ResourceUploader::End()
 	PendingUploadBuffers.clear();
 
 	return true;
+}
+
+uint16_t D3D12ResourceUploader::CalculateMipLevel(UINT Width, UINT Height)
+{
+	UINT16 MipLevels = 1;
+
+	while (Width > 1 || Height > 1)
+	{
+		Width = max(1u, Width / 2);
+		Height = max(1u, Height / 2);
+		MipLevels++;
+	}
+
+	return MipLevels;
 }

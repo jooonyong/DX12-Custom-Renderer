@@ -18,6 +18,8 @@ public:
 
     bool End();
 
+    uint16_t CalculateMipLevel(UINT Width, UINT Height);
+
 private:
     D3D12Device* Device = nullptr;
     D3D12CommandQueue* CommandQueue = nullptr;
