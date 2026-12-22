@@ -3320,7 +3320,7 @@ std::shared_ptr<Texture> Renderer::CreateTexture(const ImageData& Image, Texture
 	}
 	SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-	SRVDesc.Texture2D.MipLevels = 1;
+	SRVDesc.Texture2D.MipLevels = TextureResource->GetDesc().MipLevels;;
 
 	Device.GetDevice()->CreateShaderResourceView(TextureResource.Get(), &SRVDesc, TextureSRV.CPU);
 
