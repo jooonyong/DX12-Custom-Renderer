@@ -84,7 +84,7 @@ bool D3D12ResourceUploader::UploadTexture(const uint8_t* Pixels, UINT Width, UIN
 {
 	D3D12_RESOURCE_DESC TextureDesc{};
 	TextureDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-	TextureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	TextureDesc.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
 	TextureDesc.MipLevels = CalculateMipLevel(Width, Height);
 	TextureDesc.Alignment = 0;
 	TextureDesc.Width = Width;

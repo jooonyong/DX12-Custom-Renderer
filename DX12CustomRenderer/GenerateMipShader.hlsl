@@ -1,5 +1,18 @@
 Texture2D<float4> SrcTexture : register(t0);
 RWTexture2D<float4> DstTexture : register(u0);
+cbuffer MipConstants : register(b0)
+{
+    uint IsSRGB;
+};
+
+float3 LinearToSRGB(float3 Color)
+{
+    Color = saturate(Color);
+    float3 Low = 12.92f * Color;
+    float3 High = 1.055f * pow(Color, 1.0f / 2.4f) - 0.055f;
+
+    return lerp(Low, High, step(0.0031308f, Color));
+}
 
 [numthreads(8, 8, 1)]
 void CSMain(uint3 ID : SV_DispatchThreadID )
@@ -34,6 +47,11 @@ void CSMain(uint3 ID : SV_DispatchThreadID )
     float4 Color3 = SrcTexture.Load(int3(P3, 0));
 
     float4 Result = (Color0 + Color1 + Color2 + Color3) * 0.25f;
+    
+    if (IsSRGB == 1)
+    {
+        Result.rgb = LinearToSRGB(Result.rgb);
+    }
     
     DstTexture[ID.xy] = Result;
 }

@@ -2168,15 +2168,21 @@ bool Renderer::CreateMipRootSignature()
 	Ranges[1].RegisterSpace = 0;
 	Ranges[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER RootParameter{};
-	RootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-	RootParameter.DescriptorTable.NumDescriptorRanges = 2;
-	RootParameter.DescriptorTable.pDescriptorRanges = Ranges;
-	RootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+	D3D12_ROOT_PARAMETER RootParameter[2]{};
+	RootParameter[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParameter[0].DescriptorTable.NumDescriptorRanges = 2;
+	RootParameter[0].DescriptorTable.pDescriptorRanges = Ranges;
+	RootParameter[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+	RootParameter[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+	RootParameter[1].Constants.RegisterSpace = 0;
+	RootParameter[1].Constants.ShaderRegister = 0;
+	RootParameter[1].Constants.Num32BitValues = 1;
+	RootParameter[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
 
 	D3D12_ROOT_SIGNATURE_DESC RootDesc{};
-	RootDesc.NumParameters = 1;
-	RootDesc.pParameters = &RootParameter;
+	RootDesc.NumParameters = _countof(RootParameter);
+	RootDesc.pParameters = RootParameter;
 	RootDesc.NumStaticSamplers = 0;
 	RootDesc.pStaticSamplers = nullptr;
 	RootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
@@ -3238,12 +3244,15 @@ bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace Color
 	CommandList->SetComputeRootSignature(MipRootSignature.Get());
 	CommandList->SetPipelineState(MipPipelineState.Get());
 
+	const UINT IsSRGB = ColorSpace == TextureColorSpace::SRGB ? 1u : 0u;
+
+	CommandList->SetComputeRoot32BitConstant(1, IsSRGB, 0);
 	const D3D12_RESOURCE_STATES ShaderReadState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 	
 	for (UINT MipIndex = 0; MipIndex + 1 < MipCount; MipIndex++)
 	{
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
-		SRVDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		SRVDesc.Format = ColorSpace == TextureColorSpace::SRGB ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM;
 		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 		SRVDesc.Texture2D.MostDetailedMip = MipIndex;
