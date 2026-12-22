@@ -174,7 +174,10 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 	{
 		return false;
 	}
-
+	if (!MipDescriptorAllocator.Initialize(&Device, 4096))
+	{
+		return false;
+	}
 	if(!StartRecordingWorkers())
 	{
 		return false;
@@ -241,6 +244,14 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 		return false;
 	}
 	if (!CreateSSRPipelineState())
+	{
+		return false;
+	}
+	if (!CreateMipRootSignature())
+	{
+		return false;
+	}
+	if (!CreateMipPipelineState())
 	{
 		return false;
 	}
@@ -2142,6 +2153,72 @@ bool Renderer::CreateSSRPipelineState()
 	return true;
 }
 
+bool Renderer::CreateMipRootSignature()
+{
+	D3D12_DESCRIPTOR_RANGE Ranges[2]{};
+	Ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	Ranges[0].NumDescriptors = 1;
+	Ranges[0].BaseShaderRegister = 0;
+	Ranges[0].RegisterSpace = 0;
+	Ranges[0].OffsetInDescriptorsFromTableStart = 0;
+
+	Ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+	Ranges[1].NumDescriptors = 1;
+	Ranges[1].BaseShaderRegister = 0;
+	Ranges[1].RegisterSpace = 0;
+	Ranges[1].OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParameter{};
+	RootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParameter.DescriptorTable.NumDescriptorRanges = 2;
+	RootParameter.DescriptorTable.pDescriptorRanges = Ranges;
+	RootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
+	D3D12_ROOT_SIGNATURE_DESC RootDesc{};
+	RootDesc.NumParameters = 1;
+	RootDesc.pParameters = &RootParameter;
+	RootDesc.NumStaticSamplers = 0;
+	RootDesc.pStaticSamplers = nullptr;
+	RootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_NONE;
+
+	Microsoft::WRL::ComPtr<ID3DBlob> Serialized;
+	Microsoft::WRL::ComPtr<ID3DBlob> Error;
+
+	if (FAILED(D3D12SerializeRootSignature(&RootDesc, D3D_ROOT_SIGNATURE_VERSION_1_0, &Serialized, &Error)))
+	{
+		if (Error)
+		{
+			OutputDebugStringA(static_cast<const char*>(Error->GetBufferPointer()));
+		}
+
+		return false;
+	}
+
+	if (FAILED(Device.GetDevice()->CreateRootSignature(0, Serialized->GetBufferPointer(), Serialized->GetBufferSize(), IID_PPV_ARGS(&MipRootSignature))))
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool Renderer::CreateMipPipelineState()
+{
+	D3D12_COMPUTE_PIPELINE_STATE_DESC CSDesc{};
+	CSDesc.pRootSignature = MipRootSignature.Get();
+	CSDesc.CS.pShaderBytecode = MipComputeShader->GetBufferPointer();
+	CSDesc.CS.BytecodeLength = MipComputeShader->GetBufferSize();
+	CSDesc.NodeMask = 0;
+	CSDesc.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
+
+	HRESULT Result = Device.GetDevice()->CreateComputePipelineState(&CSDesc, IID_PPV_ARGS(&MipPipelineState));
+	if (FAILED(Result))
+	{
+		return false;
+	}
+	return true;
+}
+
 bool Renderer::CreateToneMappingRootSignature()
 {
 	D3D12_DESCRIPTOR_RANGE SRVRange{};
@@ -2477,6 +2554,11 @@ bool Renderer::CreateShaders()
 	}
 	SSRPixelShader = CompileShader(L"SSRComposite.hlsl", L"PSMain", L"ps_6_0");
 	if (!SSRPixelShader)
+	{
+		return false;
+	}
+	MipComputeShader = CompileShader(L"GenerateMipShader.hlsl", L"CSMain", L"cs_6_0");
+	if (!MipComputeShader)
 	{
 		return false;
 	}
@@ -3132,12 +3214,76 @@ bool Renderer::CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::Com
 	return true;
 }
 
+bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace ColorSpace)
+{
+	const D3D12_RESOURCE_DESC TextureDesc = Resource->GetDesc();
+
+	const UINT MipCount = TextureDesc.MipLevels;
+
+	if (MipCount <= 1)
+	{
+		return true;
+	}
+
+	const UINT DescriptorCount = (MipCount - 1) * 2;
+	D3D12DescriptorHandle MipDescriptors = MipDescriptorAllocator.Allocate(DescriptorCount);
+	if (!MipDescriptors.IsValid())
+	{
+		return false;
+	}
+
+	for (UINT MipIndex = 0; MipIndex + 1 < MipCount; MipIndex++)
+	{
+		// 1. 입력 SRV 설정
+		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
+		SRVDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+		SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+		SRVDesc.Texture2D.MostDetailedMip = MipIndex;
+		SRVDesc.Texture2D.MipLevels = 1;
+
+		// 2. 출력 UAV 설정
+		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
+		UAVDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+		// TODO 3
+		UAVDesc.Texture2D.MipSlice = MipIndex + 1;
+
+		UINT SRVOffset = MipIndex * 2;
+		UINT UAVOffset = MipIndex * 2 + 1;
+
+		D3D12_CPU_DESCRIPTOR_HANDLE SRVHandle = MipDescriptorAllocator.GetCPUHandle(MipDescriptors, SRVOffset);
+		D3D12_CPU_DESCRIPTOR_HANDLE UAVHandle = MipDescriptorAllocator.GetCPUHandle(MipDescriptors, UAVOffset);
+
+		Device.GetDevice()->CreateShaderResourceView(Resource, &SRVDesc, SRVHandle);
+		Device.GetDevice()->CreateUnorderedAccessView(Resource, nullptr, &UAVDesc, UAVHandle);
+
+		// 4. Resource Barrier 설정 예정
+
+		// 5. Descriptor Table 바인딩 예정
+
+		// 6. Dispatch 예정
+	}
+
+	// 전체 Mip Level의 최종 Resource State 전환 예정
+
+	return true;
+}
+
 std::shared_ptr<Texture> Renderer::CreateTexture(const ImageData& Image, TextureColorSpace ColorSpace)
 {
 	Microsoft::WRL::ComPtr<ID3D12Resource> TextureResource;
 	if (!ResourceUploader.UploadTexture(Image.Pixels.data(), Image.Width, Image.Height, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, TextureResource))
 	{
 		return nullptr;
+	}
+
+	if (TextureResource->GetDesc().MipLevels > 1)
+	{
+		if (!GenerateMipmaps(TextureResource.Get(), ColorSpace))
+		{
+			return nullptr;
+		}
 	}
 
 	D3D12DescriptorHandle TextureSRV = SRVDescriptorAllocator.Allocate(1);

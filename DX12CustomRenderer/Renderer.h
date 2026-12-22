@@ -212,6 +212,9 @@ public:
 	bool CreateSSRRootSignature();
 	bool CreateSSRPipelineState();
 
+	bool CreateMipRootSignature();
+	bool CreateMipPipelineState();
+
 	bool CreateToneMappingRootSignature();
 	bool CreateToneMappingPipelineState();
 
@@ -227,9 +230,9 @@ public:
 	bool CreateGBuffers(uint32_t Width, uint32_t Height);
 	bool CreateSSRSceneColor(uint32_t Width, uint32_t Height);
 	bool CreateSceneColor(uint32_t Width, uint32_t Height);
-
 	bool CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::ComPtr<ID3D12Resource>& OutResource, void** OutMappedData);
 
+	bool GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace ColorSpace);
 	std::shared_ptr<Texture> CreateTexture(const ImageData& Image, TextureColorSpace ColorSpace);
 	std::unique_ptr<Mesh> CreateMesh(const MeshData& Data);
 
@@ -303,6 +306,8 @@ private:
 	Microsoft::WRL::ComPtr<IDxcBlob> SSRVertexShader;
 	Microsoft::WRL::ComPtr<IDxcBlob> SSRPixelShader;
 
+	Microsoft::WRL::ComPtr<IDxcBlob> MipComputeShader;
+
 	Microsoft::WRL::ComPtr<IDxcBlob> ToneMappingVertexShader;
 	Microsoft::WRL::ComPtr<IDxcBlob> ToneMappingPixelShader;
 	
@@ -319,6 +324,7 @@ private:
 
 	D3D12ResourceUploader ResourceUploader{};
 	D3D12DescriptorAllocator SRVDescriptorAllocator;
+	D3D12DescriptorAllocator MipDescriptorAllocator;
 
 	GLTFLoader ModelLoader;
 	ImageLoader TextureImageLoader;
@@ -382,6 +388,9 @@ private:
 
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> SSRRootSignature;
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> SSRPipelineState;
+
+	Microsoft::WRL::ComPtr<ID3D12RootSignature> MipRootSignature;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> MipPipelineState;
 
 	D3D12_CPU_DESCRIPTOR_HANDLE SSRSceneColorRTV{};
 	D3D12DescriptorHandle SSRSceneColorSRV;

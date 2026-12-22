@@ -15,7 +15,7 @@ void CSMain(uint3 ID : SV_DispatchThreadID )
         return;
     }
 
-    uint2 SrcPosition = Pixel*2;
+    uint2 SrcPosition = Pixel * 2;
 
     float4 Color0 = SrcTexture.Load(int3(SrcPosition + uint2(0, 0), 0));
     float4 Color1 = SrcTexture.Load(int3(SrcPosition + uint2(1, 0), 0));
