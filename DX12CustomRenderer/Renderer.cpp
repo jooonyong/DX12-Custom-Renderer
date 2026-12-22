@@ -1721,12 +1721,12 @@ bool Renderer::CreateGBufferRootSignature()
 
 	D3D12_STATIC_SAMPLER_DESC SamplerDesc{};
 	//GBuffer Sampler
-	SamplerDesc.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+	SamplerDesc.Filter = D3D12_FILTER_ANISOTROPIC;
 	SamplerDesc.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 	SamplerDesc.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 	SamplerDesc.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
 	SamplerDesc.MipLODBias = 0.0f;
-	SamplerDesc.MaxAnisotropy = 1;
+	SamplerDesc.MaxAnisotropy = 8;
 	SamplerDesc.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
 	SamplerDesc.BorderColor = D3D12_STATIC_BORDER_COLOR_OPAQUE_BLACK;
 	SamplerDesc.MinLOD = 0.0f;

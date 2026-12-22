@@ -85,7 +85,7 @@ GBufferOutput PSMain(VSOutput Input)
 {
     GBufferOutput Output;
 
-    float4 TextureColor = AlbedoTexture.SampleLevel(LinearSampler, Input.UV, 8);
+    float4 TextureColor = AlbedoTexture.Sample(LinearSampler, Input.UV);
     float3 Albedo = TextureColor.rgb * BaseColor.rgb;
     float Alpha = TextureColor.a * BaseColor.a;
     
