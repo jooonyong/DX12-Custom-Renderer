@@ -3217,9 +3217,7 @@ bool Renderer::CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::Com
 bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace ColorSpace)
 {
 	const D3D12_RESOURCE_DESC TextureDesc = Resource->GetDesc();
-
 	const UINT MipCount = TextureDesc.MipLevels;
-
 	if (MipCount <= 1)
 	{
 		return true;
@@ -3232,9 +3230,18 @@ bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace Color
 		return false;
 	}
 
+	ID3D12GraphicsCommandList* CommandList = CommandContext.GetCommandList();
+	ID3D12DescriptorHeap* DescriptorHeaps[] ={ MipDescriptorAllocator.GetHeap() };
+
+	CommandList->SetDescriptorHeaps(_countof(DescriptorHeaps), DescriptorHeaps);
+
+	CommandList->SetComputeRootSignature(MipRootSignature.Get());
+	CommandList->SetPipelineState(MipPipelineState.Get());
+
+	const D3D12_RESOURCE_STATES ShaderReadState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+	
 	for (UINT MipIndex = 0; MipIndex + 1 < MipCount; MipIndex++)
 	{
-		// 1. 입력 SRV 설정
 		D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
 		SRVDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 		SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
@@ -3242,11 +3249,9 @@ bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace Color
 		SRVDesc.Texture2D.MostDetailedMip = MipIndex;
 		SRVDesc.Texture2D.MipLevels = 1;
 
-		// 2. 출력 UAV 설정
 		D3D12_UNORDERED_ACCESS_VIEW_DESC UAVDesc{};
 		UAVDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 		UAVDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-		// TODO 3
 		UAVDesc.Texture2D.MipSlice = MipIndex + 1;
 
 		UINT SRVOffset = MipIndex * 2;
@@ -3258,14 +3263,33 @@ bool Renderer::GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace Color
 		Device.GetDevice()->CreateShaderResourceView(Resource, &SRVDesc, SRVHandle);
 		Device.GetDevice()->CreateUnorderedAccessView(Resource, nullptr, &UAVDesc, UAVHandle);
 
-		// 4. Resource Barrier 설정 예정
+		D3D12_RESOURCE_BARRIER Barrier{};
+		Barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		Barrier.Transition.pResource = Resource;
+		Barrier.Transition.Subresource = MipIndex + 1;
+		Barrier.Transition.StateBefore = ShaderReadState;
+		Barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
 
-		// 5. Descriptor Table 바인딩 예정
+		CommandList->ResourceBarrier(1, &Barrier);
 
-		// 6. Dispatch 예정
+		D3D12_GPU_DESCRIPTOR_HANDLE GPUHandle = MipDescriptorAllocator.GetGPUHandle(MipDescriptors, SRVOffset);
+
+		CommandList->SetComputeRootDescriptorTable(0, GPUHandle);
+		
+		const UINT DstMipIndex = MipIndex + 1;
+		const UINT DstWidth = max(1u, static_cast<UINT>(TextureDesc.Width) >> DstMipIndex);
+		const UINT DstHeight = max(1u, TextureDesc.Height >> DstMipIndex);
+
+		const UINT GroupCountX = (DstWidth + 7) / 8;
+		const UINT GroupCountY = (DstHeight + 7) / 8;
+
+		CommandList->Dispatch(GroupCountX, GroupCountY, 1);
+
+		Barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		Barrier.Transition.StateAfter = ShaderReadState;
+
+		CommandList->ResourceBarrier(1, &Barrier);
 	}
-
-	// 전체 Mip Level의 최종 Resource State 전환 예정
 
 	return true;
 }
