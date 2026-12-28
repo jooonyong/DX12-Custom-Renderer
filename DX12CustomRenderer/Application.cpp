@@ -34,6 +34,30 @@ bool Application::Initialize(HINSTANCE Instance, int ShowCommand)
 
 		MainScene.AddRenderObject(SponzaObject);
 
+		constexpr int CountX = 16;
+		constexpr int CountZ = 8;
+
+		constexpr float SpacingX = 5.0f;
+		constexpr float SpacingZ = 1.0f;
+
+		for (int X = 0; X < CountX; ++X)
+		{
+			for (int Z = 0; Z < CountZ; ++Z)
+			{
+				PointLight Light{};
+
+				float PosX = (X - (CountX - 1) * 0.5f) * SpacingX;
+				float PosZ = (Z - (CountZ - 1) * 0.5f) * SpacingZ;
+
+				Light.Position = { PosX, 1.5f, PosZ };
+				Light.Color = { 1.0f, 1.0f, 1.0f };
+				Light.Range = 2.5f;
+				Light.Intensity = 2.0f;
+
+				MainScene.AddPointLight(Light);
+			}
+		}
+
 		MainCamera.MoveForward(7.0f);
 		MainCamera.MoveRight(-8.0f);
 		MainCamera.MoveUp(-1.4f);
