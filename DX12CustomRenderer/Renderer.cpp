@@ -1894,11 +1894,11 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	PointShadowRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
 	D3D12_DESCRIPTOR_RANGE PointLightBufferRange{};
-	PointShadowRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-	PointShadowRange.RegisterSpace = 0;
-	PointShadowRange.NumDescriptors = 1;
-	PointShadowRange.BaseShaderRegister = 7; //t7
-	PointShadowRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+	PointLightBufferRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	PointLightBufferRange.RegisterSpace = 0;
+	PointLightBufferRange.NumDescriptors = 1;
+	PointLightBufferRange.BaseShaderRegister = 7; //t7
+	PointLightBufferRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
 	D3D12_ROOT_PARAMETER RootParams[10]{};
 	RootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;

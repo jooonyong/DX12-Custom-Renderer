@@ -336,7 +336,7 @@ float4 PSMain(VSOutput Input) : SV_TARGET0
     float3 DirectLighting = (Diffuse + Specular) * Radiance * NdotL;
     DirectLighting *= ShadowFactor;
 
-    for (int i = 0; i < min(PointLightCount, 8); i++)
+    for (int i = 0; i < PointLightCount; i++)
     {
         //PointLight마다 PBR 계산
         float3 PointContribution = EvaluatePointLight(PointLights[i], WorldPosition, N, V, Albedo, Roughness, Metallic, F0);
