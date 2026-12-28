@@ -2,7 +2,7 @@
 #include <DirectXMath.h>
 #include <cstdint>
 
-constexpr uint8_t MaxPointLights = 8;
+constexpr uint32_t MaxPointLights = 1024;
 
 struct PointLight
 {

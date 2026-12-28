@@ -178,6 +178,13 @@ bool Renderer::Initialize(HWND Hwnd, UINT Width, UINT Height)
 	{
 		return false;
 	}
+	for (int i = 0; i < BufferCount; i++)
+	{
+		if (!CreatePointLightBuffer(Frame[i]))
+		{
+			return false;
+		}
+	}
 	if(!StartRecordingWorkers())
 	{
 		return false;
@@ -555,7 +562,7 @@ void Renderer::RenderDeferredLightingPass(ID3D12GraphicsCommandList* CommandList
 	CommandList->SetGraphicsRootDescriptorTable(6, ReflectionHandle); //t5
 	CommandList->SetGraphicsRootConstantBufferView(7, Frame.PointLgtConstantBuffer->GetGPUVirtualAddress()); //b4
 	CommandList->SetGraphicsRootDescriptorTable(8, PointLightShadowSRV.GPU); //t6	
-
+	CommandList->SetGraphicsRootDescriptorTable(9, Frame.PointLgtSRV.GPU); //t7
 	CommandList->DrawInstanced(3, 1, 0, 0);
 }
 
@@ -849,7 +856,6 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	SceneConstantData.RenderTargetSize = { static_cast<float>(Width), static_cast<float>(Height) };
 
 	memcpy(CurrentFrame.SceneConstantBufferMappedData, &SceneConstantData, sizeof(SceneConstant));
-
 	memcpy(CurrentFrame.DirLgtConstantBufferMappedData, &DirLgtData, sizeof(DirectionalLightConstant));
 	
 	UpdateShadowPassConstant(CurrentFrame);
@@ -860,18 +866,18 @@ void Renderer::RenderFrame(const Scene& MainScene, const Camera& MainCamera)
 	const size_t LightCount = min(PointLights.size(), static_cast<size_t>(MaxPointLights));
 	PointLgtData.NumLights = LightCount;
 	
-	for (int i = 0; i < LightCount; i++)
+	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
+
+	PointLightGPU* MappedLights = static_cast<PointLightGPU*>(CurrentFrame.PointLgtBufferMappedData);
+	for (size_t i = 0; i < LightCount; i++)
 	{
 		const PointLight& Source = PointLights[i];
-		PointLightGPU& Destination = PointLgtData.Lights[i];
 
-		Destination.Position = Source.Position;
-		Destination.Range = Source.Range;
-		Destination.Color = Source.Color;
-		Destination.Intensity = Source.Intensity;
+		MappedLights[i].Position = Source.Position;
+		MappedLights[i].Range = Source.Range;
+		MappedLights[i].Color = Source.Color;
+		MappedLights[i].Intensity = Source.Intensity;
 	}
-
-	memcpy(CurrentFrame.PointLgtConstantBufferMappedData, &PointLgtData, sizeof(PointLightConstant));
 
 	bool bUsePointLight = !PointLights.empty() && PointLights[0].Range > 0.1f;
 	if (bUsePointLight)
@@ -1887,7 +1893,14 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	PointShadowRange.BaseShaderRegister = 6; //t6
 	PointShadowRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
-	D3D12_ROOT_PARAMETER RootParams[9]{};
+	D3D12_DESCRIPTOR_RANGE PointLightBufferRange{};
+	PointShadowRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+	PointShadowRange.RegisterSpace = 0;
+	PointShadowRange.NumDescriptors = 1;
+	PointShadowRange.BaseShaderRegister = 7; //t7
+	PointShadowRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+
+	D3D12_ROOT_PARAMETER RootParams[10]{};
 	RootParams[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
 	RootParams[0].DescriptorTable.NumDescriptorRanges = 1;
 	RootParams[0].DescriptorTable.pDescriptorRanges = &SRVRange;
@@ -1933,6 +1946,11 @@ bool Renderer::CreateDeferredLightingRootSignature()
 	RootParams[8].DescriptorTable.NumDescriptorRanges = 1;
 	RootParams[8].DescriptorTable.pDescriptorRanges = &PointShadowRange; //t6
 	RootParams[8].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+
+	RootParams[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+	RootParams[9].DescriptorTable.NumDescriptorRanges = 1;
+	RootParams[9].DescriptorTable.pDescriptorRanges = &PointLightBufferRange; //t7
+	RootParams[9].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
 
 	D3D12_STATIC_SAMPLER_DESC GBufferSamplerDesc{};
 	//GBuffer Sampler
@@ -3217,6 +3235,60 @@ bool Renderer::CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::Com
 	{
 		return false;
 	}
+	return true;
+}
+
+bool Renderer::CreatePointLightBuffer(FrameResource& Frame)
+{
+	const UINT64 BufferSize = sizeof(PointLightGPU) * MaxPointLights;
+
+	D3D12_HEAP_PROPERTIES HeapProps{};
+	HeapProps.Type = D3D12_HEAP_TYPE_UPLOAD;
+
+	D3D12_RESOURCE_DESC Desc{};
+	Desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	Desc.Width = BufferSize;
+	Desc.Height = 1;
+	Desc.DepthOrArraySize = 1;
+	Desc.MipLevels = 1;
+	Desc.Format = DXGI_FORMAT_UNKNOWN;
+	Desc.SampleDesc.Count = 1;
+	Desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	Desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+
+	HRESULT Result = Device.GetDevice()->CreateCommittedResource(&HeapProps, D3D12_HEAP_FLAG_NONE, &Desc,
+		D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,IID_PPV_ARGS(&Frame.PointLgtBuffer));
+
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	D3D12_RANGE ReadRange{ 0, 0 };
+	Result = Frame.PointLgtBuffer->Map(0, &ReadRange, &Frame.PointLgtBufferMappedData);
+
+	if (FAILED(Result))
+	{
+		return false;
+	}
+
+	Frame.PointLgtSRV = SRVDescriptorAllocator.Allocate(1);
+	if (!Frame.PointLgtSRV.IsValid())
+	{
+		return false;
+	}
+
+	D3D12_SHADER_RESOURCE_VIEW_DESC SRVDesc{};
+	SRVDesc.Format = DXGI_FORMAT_UNKNOWN;
+	SRVDesc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+	SRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+	SRVDesc.Buffer.FirstElement = 0;
+	SRVDesc.Buffer.NumElements = MaxPointLights;
+	SRVDesc.Buffer.StructureByteStride = sizeof(PointLightGPU);
+	SRVDesc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+
+	Device.GetDevice()->CreateShaderResourceView(Frame.PointLgtBuffer.Get(), &SRVDesc, Frame.PointLgtSRV.CPU);
+
 	return true;
 }
 

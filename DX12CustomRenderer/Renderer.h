@@ -77,6 +77,10 @@ struct FrameResource
 	Microsoft::WRL::ComPtr<ID3D12Resource> PointLgtConstantBuffer = nullptr;
 	void* PointLgtConstantBufferMappedData = nullptr;
 
+	Microsoft::WRL::ComPtr<ID3D12Resource> PointLgtBuffer = nullptr; //Structured Buffer
+	void* PointLgtBufferMappedData = nullptr;
+	D3D12DescriptorHandle PointLgtSRV;
+
 	Microsoft::WRL::ComPtr<ID3D12Resource> ShadowPassConstantBuffer;
 	void* ShadowPassMappedData = nullptr;
 
@@ -140,7 +144,6 @@ struct PointLightGPU
 };
 struct PointLightConstant
 {
-	PointLightGPU Lights[MaxPointLights];
 	UINT NumLights;
 	UINT Padding[3];
 };
@@ -231,6 +234,7 @@ public:
 	bool CreateSSRSceneColor(uint32_t Width, uint32_t Height);
 	bool CreateSceneColor(uint32_t Width, uint32_t Height);
 	bool CreateMappedConstantBuffer(uint64_t DataSize, Microsoft::WRL::ComPtr<ID3D12Resource>& OutResource, void** OutMappedData);
+	bool CreatePointLightBuffer(FrameResource& Frame);
 
 	bool GenerateMipmaps(ID3D12Resource* Resource, TextureColorSpace ColorSpace);
 	std::shared_ptr<Texture> CreateTexture(const ImageData& Image, TextureColorSpace ColorSpace);

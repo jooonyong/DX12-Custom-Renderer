@@ -45,10 +45,10 @@ struct PointLight
     float Intensity;
 };
 
+StructuredBuffer<PointLight> PointLights : register(t7);
+
 cbuffer PointLightConstant : register(b4)
 {
-    PointLight PointLights[8];
-    
     uint PointLightCount;
     uint3 Padding;
 }
